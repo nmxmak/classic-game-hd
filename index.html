@@ -797,7 +797,7 @@
         name: '沖天大火災',
         en: 'FIRE',
         desc: '左右移動擔架接住跳樓市民，連續彈跳送入救護車',
-        descLines: ['A: 3格經典彈跳 · B: 4格進階火場', '接住跳樓市民安全彈入救護車'],
+        descLines: ['A: 3格經典彈跳 · B: 4格進階火場', '2F-4F 多層跳樓市民彈入救護車'],
         accent: '#ff6b35',
         accent2: '#ffd166',
         bgTop: '#241432',
@@ -808,8 +808,8 @@
         code: 'AC-01',
         name: '接波',
         en: 'BALL',
-        desc: '左右手位接住拋物線飛球，越接越快考驗反應',
-        descLines: ['A: 3檔雙球經典 · B: 4檔三球進階', '拋物線飛球配高分鬼影變幻球'],
+        desc: '左右手位接住拋物線飛球，升級加球配深層鬼影變幻球',
+        descLines: ['A: 3檔 2→3 球 · B: 4檔 3→4 球', '3次機會 · 若隱若現鬼影變幻球'],
         accent: '#2ec4b6',
         accent2: '#ffbf69',
         bgTop: '#16213e',
@@ -1188,6 +1188,18 @@
         this.playTone(1320, 0.11, 'triangle', 0.18, 0.055, 880);
       }
 
+      sfxExtraBall() {
+        const notes = [523, 659, 784, 1047, 1319];
+        notes.forEach((f, idx) => this.playTone(f, 0.095, 'square', 0.22, idx * 0.055));
+      }
+
+      sfxChomp() {
+        this.playNoise(0.14, 0.30, 380, 0);
+        this.playTone(230, 0.11, 'sawtooth', 0.30, 0, 68);
+        this.playNoise(0.12, 0.24, 520, 0.13);
+        this.playTone(175, 0.16, 'sawtooth', 0.26, 0.13, 55);
+      }
+
       sfxGameOver() {
         const notes = [440, 415, 392, 349, 262];
         notes.forEach((f, idx) => this.playTone(f, idx === 4 ? 0.38 : 0.14, 'sawtooth', 0.22, idx * 0.14));
@@ -1458,11 +1470,18 @@
         }
       }
 
-      getJumperPlan(highLeap) {
+      getFloorY(floor) {
+        if (floor === 4) return 106;
+        if (floor === 2) return 234;
+        return 170;
+      }
+
+      getJumperPlan(floor, highLeap) {
         // Returns array of { stepOffset, posIdx } + finishStep
+        // Lower 2F falls faster (3 beats), 3F classic (4 beats), 4F high drop (5 beats)
         const startPos = highLeap ? 1 : 0;
         const checks = [];
-        let s = 4;
+        let s = floor === 2 ? 3 : (floor === 4 ? 5 : 4);
         for (let p = startPos; p < this.posCount; p++) {
           checks.push({ s, p });
           s += 5;
@@ -1471,12 +1490,13 @@
         return { checks, finish: lastCheck + 3 };
       }
 
-      canSpawnAt(beat, highLeap) {
-        const myPlan = this.getJumperPlan(highLeap);
+      canSpawnAt(beat, floor, highLeap) {
+        const myPlan = this.getJumperPlan(floor, highLeap);
         const myChecks = myPlan.checks.map(c => ({ b: beat + c.s, p: c.p }));
 
         for (const j of this.jumpers) {
-          const jPlan = this.getJumperPlan(j.highLeap);
+          if (j.floor === floor && (beat - j.spawnBeat) < 2) return false;
+          const jPlan = this.getJumperPlan(j.floor, j.highLeap);
           const jChecks = jPlan.checks.map(c => ({ b: j.spawnBeat + c.s, p: c.p }));
           for (const mc of myChecks) {
             for (const jc of jChecks) {
@@ -1499,7 +1519,7 @@
           const j = this.jumpers[i];
           j.step++;
 
-          const plan = this.getJumperPlan(j.highLeap);
+          const plan = this.getJumperPlan(j.floor, j.highLeap);
           const hit = plan.checks.find(c => c.s === j.step);
 
           if (hit) {
@@ -1527,23 +1547,37 @@
           : Math.min(5, 2 + Math.floor(this.score / 15));
 
         if (this.beatNum >= this.nextSpawnBeat && this.jumpers.length < maxActive) {
-          const highLeap = this.mode === 'B' && this.score >= 20 && Math.random() < 0.24;
-          if (this.canSpawnAt(this.beatNum, highLeap)) {
-            const palette = ['#38bdf8', '#f43f5e', '#fde047', '#4ade80', '#fb923c'];
-            const floor = highLeap ? 4 : (this.mode === 'B' && Math.random() < 0.45 ? 4 : 3);
-            this.jumpers.push({
-              step: 0,
-              spawnBeat: this.beatNum,
-              floor,
-              highLeap,
-              shirt: palette[Math.floor(Math.random() * palette.length)],
-              seed: Math.random() * 10
-            });
-            const minGap = this.mode === 'A'
-              ? Math.max(3, 6 - Math.floor(this.score / 32))
-              : Math.max(2, 5 - Math.floor(this.score / 28));
-            this.nextSpawnBeat = this.beatNum + minGap + Math.floor(Math.random() * 2);
-          } else {
+          // Pick varied floors (2F / 3F / 4F) across both Game A and Game B!
+          const floorPool = this.mode === 'B'
+            ? [4, 3, 2, 4, 3]
+            : [3, 4, 2, 3, 4, 2];
+          // Shuffle candidate floors so if one conflicts on beat timing, try another floor cleanly
+          const candidates = [2, 3, 4].sort(() => Math.random() - 0.5);
+          const preferred = floorPool[Math.floor(Math.random() * floorPool.length)];
+          candidates.sort((a, b) => (a === preferred ? -1 : b === preferred ? 1 : 0));
+
+          let spawned = false;
+          for (const floor of candidates) {
+            const highLeap = this.mode === 'B' && floor === 4 && this.score >= 16 && Math.random() < 0.32;
+            if (this.canSpawnAt(this.beatNum, floor, highLeap)) {
+              const palette = ['#38bdf8', '#f43f5e', '#fde047', '#4ade80', '#fb923c'];
+              this.jumpers.push({
+                step: 0,
+                spawnBeat: this.beatNum,
+                floor,
+                highLeap,
+                shirt: palette[Math.floor(Math.random() * palette.length)],
+                seed: Math.random() * 10
+              });
+              const minGap = this.mode === 'A'
+                ? Math.max(3, 6 - Math.floor(this.score / 32))
+                : Math.max(2, 5 - Math.floor(this.score / 28));
+              this.nextSpawnBeat = this.beatNum + minGap + Math.floor(Math.random() * 2);
+              spawned = true;
+              break;
+            }
+          }
+          if (!spawned) {
             this.nextSpawnBeat = this.beatNum + 1;
           }
         }
@@ -1611,8 +1645,8 @@
       getJumperXY(j, beatProgress) {
         const s = j.step + beatProgress;
         const winX = 126;
-        const winY = j.floor === 4 ? 114 : 176;
-        const plan = this.getJumperPlan(j.highLeap);
+        const winY = this.getFloorY(j.floor);
+        const plan = this.getJumperPlan(j.floor, j.highLeap);
 
         const arc = (x0, y0, x1, y1, peakH, t) => {
           const cl = clamp(t, 0, 1);
@@ -1628,7 +1662,7 @@
         // First fall from window -> first check pos
         const c0 = plan.checks[0];
         if (s < c0.s) {
-          const peak = j.highLeap ? 86 : (j.floor === 4 ? 54 : 38);
+          const peak = j.highLeap ? 86 : (j.floor === 4 ? 62 : (j.floor === 2 ? 22 : 40));
           const p = arc(winX + 4, winY, this.posX[c0.p], this.stretcherY - 12, peak, (s - 1) / (c0.s - 1));
           return { x: p.x, y: p.y, angle: (s - 1) * 0.85 };
         }
@@ -1681,9 +1715,9 @@
 
         // 4. Live flickering blaze directly inside the real Banana-painted apartment windows!
         const winBlazes = [
-          { x: 35, y: 76, w: 30, h: 52 },   // Upper main brick window
-          { x: 92, y: 150, w: 22, h: 38 },  // Mid right-wing window
-          { x: 35, y: 214, w: 30, h: 54 }   // Lower main brick window
+          { x: 35, y: 76, w: 30, h: 52 },   // Upper main brick window (4F)
+          { x: 92, y: 150, w: 22, h: 38 },  // Mid right-wing window (3F)
+          { x: 35, y: 214, w: 30, h: 54 }   // Lower main brick window (2F)
         ];
         winBlazes.forEach((wb, idx) => {
           const flicker = Math.sin(this.time * 17 + idx * 2.1) * 4.5;
@@ -1713,14 +1747,40 @@
           ctx.restore();
         });
 
-        // Subtle stone jump ledges on right edge of building (Floor 4 & Floor 3)
-        for (const ly of [118, 180]) {
-          ctx.fillStyle = '#d98a5b';
+        // 3 Distinct Stone Jump Ledges (4F, 3F, 2F) with live alert glow when a citizen leaps!
+        for (const fl of [4, 3, 2]) {
+          const ly = this.getFloorY(fl) + 6;
+          const jumpingHere = this.jumpers.some(j => j.floor === fl && j.step === 0);
+          ctx.save();
+          if (jumpingHere) {
+            const jg = ctx.createRadialGradient(124, ly - 8, 3, 124, ly - 8, 28);
+            jg.addColorStop(0, 'rgba(255, 232, 110, 0.72)');
+            jg.addColorStop(1, 'rgba(255, 140, 40, 0)');
+            ctx.fillStyle = jg;
+            ctx.beginPath();
+            ctx.arc(124, ly - 8, 28, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Window frame opening on right edge
+          ctx.fillStyle = jumpingHere ? '#fde047' : 'rgba(255, 165, 65, 0.36)';
           ctx.strokeStyle = '#261412';
-          ctx.lineWidth = 1.8;
-          roundRectPath(ctx, 114, ly, 18, 6, 2);
+          ctx.lineWidth = 1.6;
+          roundRectPath(ctx, 114, ly - 24, 12, 24, 2);
           ctx.fill();
           ctx.stroke();
+          // Stone ledge sill
+          ctx.fillStyle = jumpingHere ? '#fde047' : '#d98a5b';
+          ctx.lineWidth = 1.8;
+          roundRectPath(ctx, 112, ly, 21, 6, 2);
+          ctx.fill();
+          ctx.stroke();
+          // Crisp floor tag (4F / 3F / 2F)
+          ctx.fillStyle = jumpingHere ? '#fffbeb' : 'rgba(255, 232, 185, 0.78)';
+          ctx.font = '800 8.5px ui-monospace, SFMono-Regular, monospace';
+          ctx.textAlign = 'right';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${fl}F`, 110, ly - 10);
+          ctx.restore();
         }
 
         // Rising sparks & embers
@@ -1982,7 +2042,7 @@
     class BallGame {
       constructor(mode, fx, callbacks) {
         this.id = 'ball';
-        this.mode = mode; // 'A' (3 stances, 2 balls, +1) or 'B' (4 stances!, 3 balls, +10)
+        this.mode = mode; // 'A' (3 stances, 2->3 balls, +1) or 'B' (4 stances, 3->4 balls, +10)
         this.fx = fx;
         this.cb = callbacks;
 
@@ -1992,9 +2052,15 @@
         this.score = 0;
         this.catches = 0;
         this.phantomCatches = 0;
+        this.stealthCatches = 0;
         this.level = 1;
         this.misses = 0;
-        this.maxMisses = 1; // Classic AC-01: 1 drop = Game Over!
+        this.maxMisses = 3; // 3 lives like Fire / Octopus / Parachute!
+        this.clearedMilestone1 = false;
+        this.clearedMilestone2 = false;
+        this.extraBallLv = this.mode === 'A' ? 4 : 5;
+        this.extraBallAdded = false;
+        this.pendingExtraBall = false;
         this.combo = 0;
         this.time = 0;
         this.handBounceL = 0;
@@ -2018,38 +2084,90 @@
         if (this.mode === 'A') {
           this.halfSpan = 122;
           this.slotStep = 50;
-          this.allSlotHalfWs = [122, 172];
+          this.allSlotHalfWs = [72, 122, 172];
+          this.extraBallDef = {
+            name: 'inner', halfW: 72, height: 112, steps: 6,
+            color: '#38bdf8', glow: '#7dd3fc', leftPos: 2, rightPos: 0
+          };
+        } else {
+          this.halfSpan = 123;
+          this.slotStep = 42;
+          this.allSlotHalfWs = [60, 102, 144, 186];
+          this.extraBallDef = {
+            name: 'midInner', halfW: 102, height: 134, steps: 8,
+            color: '#4ade80', glow: '#86efac', leftPos: 2, rightPos: 1
+          };
+        }
+
+        this.initBalls(false);
+        this.dropState = null;
+      }
+
+      initBalls(includeExtra) {
+        if (this.mode === 'A') {
+          // Mathematically disjoint mod 6 landings: middle (0 mod 6), outer (2 mod 6), inner (4 mod 6)
           this.balls = [
             {
               def: { name: 'middle', halfW: 122, height: 158, steps: 6, color: '#fbbf24', glow: '#fde68a', leftPos: 1, rightPos: 1 },
               step: 0, dir: 1, trail: [], phantom: false, mirageSign: 1
             },
             {
-              def: { name: 'outer', halfW: 172, height: 198, steps: 8, color: '#fb7185', glow: '#fecdd3', leftPos: 0, rightPos: 2 },
-              step: 3, dir: -1, trail: [], phantom: false, mirageSign: -1
-            }
-          ];
-        } else {
-          this.halfSpan = 123;
-          this.slotStep = 42;
-          this.allSlotHalfWs = [60, 102, 144, 186];
-          this.balls = [
-            {
-              def: { name: 'inner', halfW: 60, height: 110, steps: 6, color: '#38bdf8', glow: '#7dd3fc', leftPos: 3, rightPos: 0 },
-              step: 0, dir: 1, trail: [], phantom: false, mirageSign: 1
-            },
-            {
-              def: { name: 'mid', halfW: 144, height: 160, steps: 12, color: '#fbbf24', glow: '#fde68a', leftPos: 1, rightPos: 2 },
-              step: 4, dir: -1, trail: [], phantom: false, mirageSign: -1
-            },
-            {
-              def: { name: 'outer', halfW: 186, height: 200, steps: 12, color: '#fb7185', glow: '#fecdd3', leftPos: 0, rightPos: 3 },
+              def: { name: 'outer', halfW: 172, height: 198, steps: 12, color: '#fb7185', glow: '#fecdd3', leftPos: 0, rightPos: 2 },
               step: 4, dir: 1, trail: [], phantom: false, mirageSign: -1
             }
           ];
+          if (includeExtra) {
+            this.balls.push({
+              def: this.extraBallDef,
+              step: 2, dir: 1, trail: [], phantom: false, mirageSign: 1
+            });
+          }
+        } else {
+          // Mathematically disjoint mod 8 landings: inner (0), midOuter (2), outer (4), midInner (6)
+          this.balls = [
+            {
+              def: { name: 'inner', halfW: 60, height: 108, steps: 8, color: '#38bdf8', glow: '#7dd3fc', leftPos: 3, rightPos: 0 },
+              step: 0, dir: 1, trail: [], phantom: false, mirageSign: 1
+            },
+            {
+              def: { name: 'midOuter', halfW: 144, height: 160, steps: 16, color: '#fbbf24', glow: '#fde68a', leftPos: 1, rightPos: 2 },
+              step: 6, dir: 1, trail: [], phantom: false, mirageSign: -1
+            },
+            {
+              def: { name: 'outer', halfW: 186, height: 200, steps: 16, color: '#fb7185', glow: '#fecdd3', leftPos: 0, rightPos: 3 },
+              step: 4, dir: 1, trail: [], phantom: false, mirageSign: -1
+            }
+          ];
+          if (includeExtra) {
+            this.balls.push({
+              def: this.extraBallDef,
+              step: 2, dir: 1, trail: [], phantom: false, mirageSign: 1
+            });
+          }
         }
+      }
 
+      resumeAfterMiss() {
         this.dropState = null;
+        this.beatNum = 0;
+        this.beatTimer = 0;
+        this.combo = 0;
+        if (this.pendingExtraBall) {
+          this.pendingExtraBall = false;
+          this.extraBallAdded = true;
+        }
+        this.initBalls(this.extraBallAdded);
+        const rem = this.maxMisses - this.misses;
+        this.fx.popup(this.cx, 155, `剩餘 ${rem} 次機會`, '#fde047', 1.1);
+      }
+
+      clearMissBonus() {
+        if (this.misses > 0) {
+          this.misses = 0;
+          audio.sfxClearMiss();
+          this.fx.flash('#7ef7b4', 0.26);
+          this.fx.banner('高分獎勵 · 失誤全清！', '#7ef7b4');
+        }
       }
 
       getHandShift(posVal) {
@@ -2097,27 +2215,50 @@
               this.combo++;
               this.catches++;
 
-              const wasPhantom = !!b.phantom;
+              const prevPhantom = b.phantom;
               b.phantom = false;
 
               const basePts = this.mode === 'A' ? 1 : 10;
-              const pts = wasPhantom ? basePts * 2 : basePts;
-              if (wasPhantom) this.phantomCatches++;
+              const mult = prevPhantom === 'stealth' ? 3 : (prevPhantom ? 2 : 1);
+              const pts = basePts * mult;
+              if (prevPhantom) this.phantomCatches++;
+              if (prevPhantom === 'stealth') this.stealthCatches++;
 
               this.score += pts;
               this.cb.onScore(this.score);
               if (isLeft) this.handBounceL = 1;
               else this.handBounceR = 1;
 
+              const m1 = this.mode === 'A' ? 100 : 1000;
+              const m2 = this.mode === 'A' ? 250 : 2500;
+              if (!this.clearedMilestone1 && this.score >= m1) {
+                this.clearedMilestone1 = true;
+                this.clearMissBonus();
+              } else if (!this.clearedMilestone2 && this.score >= m2) {
+                this.clearedMilestone2 = true;
+                this.clearMissBonus();
+              }
+
               const newLevel = clamp(1 + Math.floor(this.catches / 12), 1, 10);
               if (newLevel > this.level) {
                 this.level = newLevel;
                 audio.sfxLevelUp();
-                this.fx.banner(`LV ${this.level} · SPEED UP!`, '#7dd3fc');
+                if (this.level === 6) {
+                  this.fx.banner('LV 6 · 深層鬼影解鎖！', '#e879f9');
+                } else {
+                  this.fx.banner(`LV ${this.level} · SPEED UP!`, '#7dd3fc');
+                }
+                if (this.level >= this.extraBallLv && !this.extraBallAdded && !this.pendingExtraBall) {
+                  this.pendingExtraBall = true;
+                }
               }
 
               const pt = this.ballXY(b.def, b.step);
-              if (wasPhantom) {
+              if (prevPhantom === 'stealth') {
+                audio.sfxBank();
+                this.fx.burst(pt.x, pt.y, '#e879f9', 20, 175, 200, 4.5);
+                this.fx.popup(pt.x, pt.y - 28, `幽影 +${pts}!`, '#f0abfc', 1.25);
+              } else if (prevPhantom) {
                 audio.sfxBank();
                 this.fx.burst(pt.x, pt.y, '#c084fc', 16, 155, 200, 4.2);
                 this.fx.popup(pt.x, pt.y - 26, `鬼影 +${pts}!`, '#e879f9', 1.15);
@@ -2127,19 +2268,28 @@
                 this.fx.popup(pt.x, pt.y - 24, `+${pts}`, b.def.glow, 1.0);
               }
 
-              // Classic Phantom / Mirage Trick Ball spawn from LV 2+ (max 1 airborne at a time for crisp readability)
-              const hasOtherPhantom = this.balls.some(other => other !== b && other.phantom);
-              if (this.level >= 2 && !hasOtherPhantom) {
-                const chance = clamp(0.22 + (this.level - 2) * 0.04, 0.22, 0.45);
+              // 3-Tier Phantom Trick Balls:
+              // LV 2-3: 'flicker' | LV 4-5: 'flicker'/'mirage' | LV 6+: 'stealth' (ultra-elusive!) & 'mirage'
+              const activePhantoms = this.balls.filter(other => other !== b && other.phantom).length;
+              const maxPhantoms = this.level >= 7 ? 2 : 1;
+              if (this.level >= 2 && activePhantoms < maxPhantoms) {
+                const chance = clamp(0.24 + (this.level - 2) * 0.045, 0.24, 0.52);
                 if (Math.random() < chance) {
-                  b.phantom = (this.level >= 4 && Math.random() < 0.5) ? 'mirage' : 'flicker';
+                  if (this.level >= 6) {
+                    b.phantom = Math.random() < 0.65 ? 'stealth' : 'mirage';
+                  } else if (this.level >= 4) {
+                    b.phantom = Math.random() < 0.55 ? 'mirage' : 'flicker';
+                  } else {
+                    b.phantom = 'flicker';
+                  }
                   b.mirageSign = b.def.halfW >= 160 ? -1 : 1;
                   audio.sfxPhantom();
-                  this.fx.burst(pt.x, pt.y - 8, '#c084fc', 7, 70, 60, 3);
+                  this.fx.burst(pt.x, pt.y - 8, b.phantom === 'stealth' ? '#f0abfc' : '#c084fc', 8, 75, 60, 3.2);
                 }
               }
             } else {
-              this.misses = 1;
+              this.misses++;
+              this.combo = 0;
               const pt = this.ballXY(b.def, b.step);
               this.dropState = {
                 x: pt.x,
@@ -2154,6 +2304,31 @@
               this.fx.burst(pt.x, pt.y + 12, '#ff6b6b', 16, 140, 260, 4);
               return;
             }
+          }
+        }
+
+        // Inject extra ball cleanly on its exact disjoint phase slot (A: 4 mod 6, B: 6 mod 8)
+        if (this.pendingExtraBall && !this.extraBallAdded) {
+          const targetMod = this.mode === 'A' ? 4 : 6;
+          const period = this.mode === 'A' ? 6 : 8;
+          if (this.beatNum % period === targetMod) {
+            this.pendingExtraBall = false;
+            this.extraBallAdded = true;
+            this.balls.push({
+              def: this.extraBallDef,
+              step: 0,
+              dir: 1,
+              trail: [],
+              phantom: false,
+              mirageSign: 1
+            });
+            const launchPt = this.ballXY(this.extraBallDef, 0);
+            audio.sfxExtraBall();
+            this.fx.burst(launchPt.x, launchPt.y, this.extraBallDef.color, 18, 150, 180, 4.2);
+            this.fx.banner(
+              this.mode === 'A' ? 'BALL +1 · 三球齊飛！' : 'BALL +1 · 四球極限！',
+              '#4ade80'
+            );
           }
         }
       }
@@ -2183,7 +2358,11 @@
             this.dropState.vy = -Math.abs(this.dropState.vy) * 0.48;
           }
           if (this.dropState.timer >= 1.25) {
-            this.cb.onGameOver(this.score);
+            if (this.misses >= this.maxMisses) {
+              this.cb.onGameOver(this.score);
+            } else {
+              this.resumeAfterMiss();
+            }
           }
           return;
         }
@@ -2243,8 +2422,9 @@
         // Dotted arc guides + imminent catch target pulse
         for (const b of this.balls) {
           ctx.save();
-          ctx.strokeStyle = b.phantom ? '#c084fc' : b.def.color;
-          ctx.globalAlpha = b.phantom ? 0.30 : 0.22;
+          ctx.strokeStyle = b.phantom === 'stealth' ? '#e879f9' : (b.phantom ? '#c084fc' : b.def.color);
+          // Deep Stealth ball hides most of its arc guide in mid-air for authentic ghost-ball tension!
+          ctx.globalAlpha = b.phantom === 'stealth' ? 0.07 : (b.phantom ? 0.28 : 0.22);
           ctx.lineWidth = 2;
           ctx.setLineDash([4, 8]);
           ctx.beginPath();
@@ -2275,43 +2455,66 @@
         // HD Ink-Outlined Juggler
         this.drawJuggler(ctx, beatProgress);
 
-        // Balls, Ghost Afterimages & Mirage Decoys
+        // Balls, Ghost Afterimages, Mirage Decoys & LV 6+ Deep Stealth Wisps
         if (!this.dropState) {
           for (const b of this.balls) {
             const visualStep = b.step + b.dir * beatProgress;
             const u = clamp(visualStep / b.def.steps, 0, 1);
+            const flightU = b.dir > 0 ? u : (1 - u);
             const distToLand = b.dir > 0 ? (b.def.steps - visualStep) : visualStep;
             const pt = this.ballXY(b.def, visualStep);
 
-            // Compute ghost visibility for Phantom Trick Balls (solidifies cleanly in final 1.5 beats!)
+            // Compute ghost visibility for Phantom Trick Balls (always rematerializes before landing!)
             let ballAlpha = 1.0;
             let drawCol = b.def.color;
             let drawGlow = b.def.glow;
+            const isStealth = b.phantom === 'stealth';
             if (b.phantom) {
-              drawCol = '#c084fc';
-              drawGlow = '#67e8f9';
-              const inMidAir = distToLand > 1.5 && u > 0.14 && u < 0.86;
+              drawCol = isStealth ? '#d946ef' : '#c084fc';
+              drawGlow = isStealth ? '#a5f3fc' : '#67e8f9';
+              const solidZone = isStealth ? 1.35 : 1.5;
+              const inMidAir = distToLand > solidZone && flightU > 0.10 && flightU < 0.88;
               if (inMidAir) {
-                ballAlpha = 0.16 + 0.46 * (0.5 + 0.5 * Math.sin(this.time * 22));
-              } else if (distToLand <= 1.5) {
-                ballAlpha = clamp(1 - (distToLand - 1.0) * 0.35, 0.72, 1.0);
+                if (isStealth) {
+                  // Ultra-elusive "若隱若現" spectral shimmer: nearly invisible (0.04) with brief ghostly pulses!
+                  const pulse = Math.pow(0.5 + 0.5 * Math.sin(this.time * 13 + b.def.halfW * 0.1), 4);
+                  ballAlpha = 0.04 + 0.26 * pulse;
+                } else {
+                  ballAlpha = 0.16 + 0.46 * (0.5 + 0.5 * Math.sin(this.time * 22));
+                }
+              } else if (distToLand <= solidZone) {
+                ballAlpha = clamp(1 - (distToLand - 0.85) * 0.45, 0.62, 1.0);
               }
             }
 
-            // Trails (longer neon ghost afterimages for Phantom Balls!)
+            // Trails (ethereal faint wisps for Deep Stealth; lush violet afterimages for Flicker/Mirage)
             for (let i = 0; i < b.trail.length; i++) {
               const tp = b.trail[i];
               const frac = (i + 1) / b.trail.length;
               ctx.fillStyle = drawCol;
-              ctx.globalAlpha = frac * (b.phantom ? 0.42 : 0.34) * Math.max(0.35, ballAlpha);
+              const trailScale = isStealth ? 0.24 * Math.max(0.16, ballAlpha) : (b.phantom ? 0.42 : 0.34) * Math.max(0.35, ballAlpha);
+              ctx.globalAlpha = frac * trailScale;
               ctx.beginPath();
               ctx.arc(tp.x, tp.y, 5.5 + frac * (b.phantom ? 7.5 : 6), 0, Math.PI * 2);
               ctx.fill();
             }
             ctx.globalAlpha = 1;
 
+            // Faint spectral ripple ring for Deep Stealth so sharp eyes catch ghostly motion cues
+            if (isStealth && distToLand > 1.35 && flightU > 0.12 && flightU < 0.86) {
+              const ringPulse = (this.time * 2.8 + b.def.halfW * 0.01) % 1;
+              ctx.save();
+              ctx.strokeStyle = '#e879f9';
+              ctx.globalAlpha = (1 - ringPulse) * 0.34;
+              ctx.lineWidth = 1.6;
+              ctx.setLineDash([3, 4]);
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, 11 + ringPulse * 14, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+
             // Optional Mirage Decoy splitting off near apex (LV 4+, symmetric L↔R & dissolves before final 1.5 beats!)
-            const flightU = b.dir > 0 ? u : (1 - u);
             if (b.phantom === 'mirage' && distToLand > 1.5 && flightU > 0.18 && flightU < 0.74) {
               const mirageEnv = Math.sin(((flightU - 0.18) / 0.56) * Math.PI);
               const fakeHalfW = clamp(b.def.halfW + b.mirageSign * 38 * mirageEnv, 48, 200);
@@ -2699,12 +2902,34 @@
         this.misses++;
         this.carrying = 0;
         this.caughtLane = lane;
-        this.missPause = 1.35;
+        this.caughtStart = { ...this.waypoints[lane] };
+        this.captureTimer = 0;
+        this.missPause = 1.55;
+        const ct = this.tentacles[lane - 1];
+        if (ct) {
+          ct.len = ct.maxLen;
+          ct.visualLen = ct.maxLen;
+        }
         const wp = this.waypoints[lane];
         audio.sfxMiss();
         this.fx.shake(8, 0.36);
         this.fx.flash('#ff4d6d', 0.22);
-        this.fx.burst(wp.x, wp.y, '#c77dff', 18, 120, -25, 5);
+        this.fx.burst(wp.x, wp.y, '#c77dff', 20, 125, -25, 5.2);
+      }
+
+      getCapturedDiverXY() {
+        const start = this.caughtStart || this.waypoints[Math.max(1, this.caughtLane)] || { x: 260, y: 260 };
+        const t = clamp((this.captureTimer || 0) / 1.4, 0, 1);
+        // Pause ~0.22s as tentacle coils tight around waist, then drag diver toward cavern!
+        const ease = t < 0.18 ? 0 : Math.pow((t - 0.18) / 0.82, 1.2);
+        const wiggleX = Math.sin(this.time * 28) * 3.5;
+        const wiggleY = Math.cos(this.time * 22) * 4.5;
+        return {
+          x: lerp(start.x, 434, ease) + wiggleX,
+          y: lerp(start.y, 204, ease) + wiggleY,
+          coilProgress: clamp((this.captureTimer || 0) / 0.24, 0, 1),
+          dragEase: ease
+        };
       }
 
       stepBeat() {
@@ -2774,8 +2999,11 @@
 
         if (this.missPause > 0) {
           this.missPause -= dt;
+          this.captureTimer = (this.captureTimer || 0) + dt;
           if (this.missPause <= 0) {
             this.caughtLane = -1;
+            this.caughtStart = null;
+            this.captureTimer = 0;
             if (this.misses >= this.maxMisses) {
               this.cb.onGameOver(this.score);
             } else {
@@ -2865,19 +3093,23 @@
           ctx.stroke();
         }
 
-        // Giant Octopus & 4 (A) / 5 (B) Tentacles emerging from the painted cavern
-        this.drawOctopus(ctx);
+        const isCaptured = this.missPause > 0 && this.caughtLane > 0;
+        const diverPt = isCaptured ? this.getCapturedDiverXY() : this.getDiverXY();
+
+        // Giant Octopus & 4 (A) / 5 (B) Thick Sculpted Tentacles (eye-tracking live diver!)
+        this.drawOctopus(ctx, diverPt, isCaptured);
 
         // Dive Boat riding the painted ocean surface
         this.drawBoat(ctx);
 
-        // Active Diver
-        if (this.missPause <= 0) {
-          const dp = this.getDiverXY();
-          this.drawDiver(ctx, dp.x, dp.y, this.pos === 0, this.carrying > 0);
+        // Active Diver (or Tentacle-Wrapped Captured Diver!)
+        if (!isCaptured) {
+          this.drawDiver(ctx, diverPt.x, diverPt.y, this.pos === 0, this.carrying > 0, false);
         } else {
-          const wiggle = Math.sin(this.time * 24) * 5;
-          this.drawDiver(ctx, 444 + wiggle, 206, false, false, true);
+          // Struggling diver caught in the coils (shaft & rear wrap already drawn beneath octopus head!)
+          this.drawDiver(ctx, diverPt.x, diverPt.y, false, false, true);
+          // Thick front coils + suction cups tightly wrapped OVER diver's torso!
+          this.drawCaptureTentacleFront(ctx, diverPt);
         }
       }
 
@@ -2967,15 +3199,200 @@
         ctx.restore();
       }
 
-      drawOctopus(ctx) {
-        // Draw each undulating tentacle with crisp dark ink silhouette + suction cups
+      drawThickTentacle(ctx, pts, baseW, tipW, isDanger, isWarning) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // 1. Crisp dark ink silhouette pass
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i];
+          const p1 = pts[i + 1];
+          const w = lerp(baseW, tipW, p0.u);
+          ctx.strokeStyle = '#1a092b';
+          ctx.lineWidth = w + 5.2;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+
+        // 2. Rich deep purple/crimson sculpted tentacle body
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i];
+          const p1 = pts[i + 1];
+          const w = lerp(baseW, tipW, p0.u);
+          ctx.strokeStyle = isDanger ? '#e11d48' : '#9333ea';
+          ctx.lineWidth = w;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
+        }
+
+        // 3. 3D tubular specular highlight ridge along upper side + double-row suction cups along underside
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[i];
+          const p1 = pts[i + 1];
+          const w = lerp(baseW, tipW, p0.u);
+          const dx = p1.x - p0.x;
+          const dy = p1.y - p0.y;
+          const segLen = Math.hypot(dx, dy) || 1;
+          // Outward perpendicular pointing downward-left (underside of tentacle)
+          let nx = -dy / segLen;
+          let ny = dx / segLen;
+          if (ny < 0) { nx = -nx; ny = -ny; }
+
+          // Upper specular sheen
+          ctx.strokeStyle = isDanger ? 'rgba(255, 205, 215, 0.44)' : 'rgba(243, 212, 255, 0.42)';
+          ctx.lineWidth = Math.max(2.2, w * 0.28);
+          ctx.beginPath();
+          ctx.moveTo(p0.x - nx * w * 0.22, p0.y - ny * w * 0.22);
+          ctx.lineTo(p1.x - nx * w * 0.22, p1.y - ny * w * 0.22);
+          ctx.stroke();
+
+          // Outlined suction cups nestled along underside
+          if (i >= 1 && i % 2 === 1) {
+            const cupR = Math.max(2.5, w * 0.22);
+            const sx = p0.x + nx * w * 0.38;
+            const sy = p0.y + ny * w * 0.38;
+            ctx.fillStyle = isDanger ? '#ffe4e6' : '#fae8ff';
+            ctx.strokeStyle = '#3b0764';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(sx, sy, cupR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+
+        // Menacing curled tip + danger/warning pulse aura
+        const tipPt = pts[pts.length - 1];
+        if (isDanger || isWarning) {
+          ctx.fillStyle = isDanger ? 'rgba(255, 77, 109, 0.62)' : 'rgba(255, 220, 102, 0.52)';
+          ctx.beginPath();
+          ctx.arc(tipPt.x, tipPt.y, isDanger ? 15 : 10, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      drawCaptureTentacleBack(ctx, ct, diverPt) {
+        if (!ct) return;
+        const baseW = this.mode === 'B' ? 22 : 25;
+        const tipW = 11;
+        const steps = 16;
+        const pts = [];
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const wave = Math.sin(this.time * 10 + u * 5.5) * 7 * Math.sin(u * Math.PI);
+          pts.push({
+            x: lerp(ct.base.x, diverPt.x + 6, u),
+            y: lerp(ct.base.y, diverPt.y + 4, u) + wave,
+            u
+          });
+        }
+        this.drawThickTentacle(ctx, pts, baseW, tipW, true, false);
+
+        // Rear tentacle loop curving behind diver's back
+        ctx.save();
+        ctx.translate(diverPt.x, diverPt.y);
+        ctx.strokeStyle = '#1a092b';
+        ctx.lineWidth = 15;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(2, 2, 16, Math.PI * 0.85, Math.PI * 1.95);
+        ctx.stroke();
+        ctx.strokeStyle = '#be123c';
+        ctx.lineWidth = 10;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      drawCaptureTentacleFront(ctx, diverPt) {
+        const coil = diverPt.coilProgress ?? 1;
+        ctx.save();
+        ctx.translate(diverPt.x, diverPt.y);
+        ctx.lineCap = 'round';
+
+        // Two thick diagonal tentacle coils wrapping tightly OVER the diver's waist & chest!
+        const bands = [
+          { x0: -14, y0: 10, cx: 0, cy: 17, x1: 15, y1: 1, w: 9.5 },
+          { x0: -11, y0: -2, cx: 2, cy: 6,  x1: 16, y1: -8, w: 8.2 }
+        ];
+        bands.forEach((b, idx) => {
+          const k = clamp(coil * 1.4 - idx * 0.25, 0.15, 1);
+          const ex = lerp(b.x0, b.x1, k);
+          const ey = lerp(b.y0, b.y1, k);
+          const mx = lerp(b.x0, b.cx, k);
+          const my = lerp(b.y0, b.cy, k);
+
+          // Dark outline
+          ctx.strokeStyle = '#1a092b';
+          ctx.lineWidth = b.w + 4.4;
+          ctx.beginPath();
+          ctx.moveTo(b.x0, b.y0);
+          ctx.quadraticCurveTo(mx, my, ex, ey);
+          ctx.stroke();
+          // Crimson/violet wrap body
+          ctx.strokeStyle = idx === 0 ? '#f43f5e' : '#e11d48';
+          ctx.lineWidth = b.w;
+          ctx.stroke();
+          // Gloss highlight
+          ctx.strokeStyle = 'rgba(255, 228, 230, 0.45)';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(b.x0 + 2, b.y0 - 2);
+          ctx.quadraticCurveTo(mx, my - 2.5, ex - 1, ey - 2);
+          ctx.stroke();
+
+          // White suction cups gripping across front of diver
+          for (const f of [0.28, 0.56, 0.82]) {
+            if (f > k) continue;
+            const t = f / k;
+            const sx = (1 - t) * (1 - t) * b.x0 + 2 * (1 - t) * t * mx + t * t * ex;
+            const sy = (1 - t) * (1 - t) * b.y0 + 2 * (1 - t) * t * my + t * t * ey + 2.8;
+            ctx.fillStyle = '#ffe4e6';
+            ctx.strokeStyle = '#4c0519';
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.arc(sx, sy, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        });
+
+        // Curled tip hook waving triumphantly in front
+        ctx.strokeStyle = '#1a092b';
+        ctx.lineWidth = 8.5;
+        ctx.beginPath();
+        ctx.arc(17, -11, 5.5, 0.4, Math.PI * 1.45);
+        ctx.stroke();
+        ctx.strokeStyle = '#fb7185';
+        ctx.lineWidth = 4.6;
+        ctx.stroke();
+
+        // Panic "!!" comic alert
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 3;
+        ctx.font = '900 15px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.strokeText('!!', 16, -24 + Math.sin(this.time * 28) * 2);
+        ctx.fillText('!!', 16, -24 + Math.sin(this.time * 28) * 2);
+        ctx.restore();
+      }
+
+      drawOctopus(ctx, targetDiver, isCaptured) {
+        const baseW = this.mode === 'B' ? 21 : 24;
+        const tipW = this.mode === 'B' ? 8 : 9;
+
+        // Draw each undulating thick tentacle (skipping the capturing lane which renders layered around diver!)
         for (const t of this.tentacles) {
+          if (isCaptured && t.lane === this.caughtLane) continue;
           const frac = clamp(t.visualLen / t.maxLen, 0.08, 1);
           const steps = 16;
           const isDanger = t.len >= t.maxLen;
           const isWarning = t.len === t.maxLen - 1 && t.dir > 0;
 
-          ctx.save();
           const pts = [];
           for (let i = 0; i <= steps; i++) {
             const u = i / steps;
@@ -2987,144 +3404,355 @@
               u
             });
           }
-
-          // Dark ink outline pass
-          ctx.lineCap = 'round';
-          for (let i = 0; i < pts.length - 1; i++) {
-            const p0 = pts[i];
-            const p1 = pts[i + 1];
-            const w = lerp(this.mode === 'B' ? 16 : 18, 6, p0.u);
-            ctx.strokeStyle = '#1a092b';
-            ctx.lineWidth = w + 4;
-            ctx.beginPath();
-            ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
-            ctx.stroke();
-          }
-          // Colored tentacle body + suction cups
-          for (let i = 0; i < pts.length - 1; i++) {
-            const p0 = pts[i];
-            const p1 = pts[i + 1];
-            const w = lerp(this.mode === 'B' ? 16 : 18, 6, p0.u);
-            ctx.strokeStyle = isDanger ? '#f43f5e' : '#a855f7';
-            ctx.lineWidth = w;
-            ctx.beginPath();
-            ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y);
-            ctx.stroke();
-
-            if (i % 3 === 1) {
-              ctx.fillStyle = '#fae8ff';
-              ctx.beginPath();
-              ctx.arc(p0.x, p0.y + w * 0.32, Math.max(2, w * 0.22), 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-
-          const tipPt = pts[pts.length - 1];
-          if (isDanger || isWarning) {
-            ctx.fillStyle = isDanger ? 'rgba(255, 77, 109, 0.72)' : 'rgba(255, 220, 102, 0.58)';
-            ctx.beginPath();
-            ctx.arc(tipPt.x, tipPt.y, isDanger ? 13 : 9, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.restore();
+          this.drawThickTentacle(ctx, pts, baseW, tipW, isDanger, isWarning);
         }
 
-        // Giant Octopus Head lurking out of Banana's painted cavern
+        // Draw capturing tentacle shaft & rear loop BEFORE head so root emerges seamlessly from under collar!
+        if (isCaptured && this.caughtLane > 0) {
+          this.drawCaptureTentacleBack(ctx, this.tentacles[this.caughtLane - 1], targetDiver);
+        }
+
+        // Giant HD Sculpted Octopus Head emerging from Banana's volcanic cavern
         const bx = 538;
-        const by = 178 + Math.sin(this.time * 2.2) * 4;
+        const by = 176 + Math.sin(this.time * 2.4) * 4;
+        const breatheX = 1 + Math.sin(this.time * 2.8) * 0.032;
+        const breatheY = 1 - Math.sin(this.time * 2.8) * 0.025;
+
         ctx.save();
-        const og = ctx.createRadialGradient(bx - 12, by - 22, 8, bx, by, 68);
-        og.addColorStop(0, '#d8b4fe');
-        og.addColorStop(0.5, '#9333ea');
-        og.addColorStop(1, '#3b0764');
-        ctx.fillStyle = og;
+        ctx.translate(bx, by);
+        ctx.scale(breatheX, breatheY);
+
+        // Side siphon breathing funnel
+        ctx.fillStyle = '#6b21a8';
+        ctx.strokeStyle = '#1a092b';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(-42, 16, 13, 8, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#2e054e';
+        ctx.beginPath();
+        ctx.ellipse(-49, 17, 4, 5.5, 0.25, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Lower muscular collar connecting seamlessly to tentacles
+        ctx.fillStyle = '#581c87';
         ctx.strokeStyle = '#1a092b';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.ellipse(bx, by - 12, 54, 47, -0.15, 0, Math.PI * 2);
+        ctx.ellipse(-8, 22, 46, 22, 0.08, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(250, 232, 255, 0.26)';
+        // Bulbous 3D shaded mantle head
+        const og = ctx.createRadialGradient(-16, -28, 8, 0, -10, 74);
+        og.addColorStop(0, '#e9d5ff');
+        og.addColorStop(0.32, '#a855f7');
+        og.addColorStop(0.72, '#6b21a8');
+        og.addColorStop(1, '#2e054e');
+        ctx.fillStyle = og;
+        ctx.strokeStyle = '#1a092b';
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.ellipse(bx + 18, by - 35, 12, 8, 0.3, 0, Math.PI * 2);
-        ctx.ellipse(bx + 32, by - 18, 8, 6, 0.2, 0, Math.PI * 2);
+        ctx.ellipse(2, -14, 58, 50, -0.16, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
 
-        for (const [ex, ey] of [[bx - 22, by + 2], [bx + 4, by + 6]]) {
-          ctx.fillStyle = '#fde047';
-          ctx.strokeStyle = '#1a092b';
-          ctx.lineWidth = 2;
+        // Bioluminescent mottled mantle spots & top wet specular glint
+        ctx.fillStyle = 'rgba(243, 212, 255, 0.32)';
+        ctx.beginPath();
+        ctx.ellipse(16, -38, 15, 9, 0.28, 0, Math.PI * 2);
+        ctx.ellipse(34, -22, 10, 7, 0.2, 0, Math.PI * 2);
+        ctx.ellipse(-18, -42, 8, 5.5, -0.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(192, 132, 252, 0.42)';
+        for (const [sx, sy, sr] of [[24, -4, 6.5], [38, 4, 5], [8, -22, 5.5], [-28, -22, 5]]) {
           ctx.beginPath();
-          ctx.ellipse(ex, ey, 10, 12, 0, 0, Math.PI * 2);
-          ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#1e1b4b';
-          ctx.beginPath();
-          ctx.ellipse(ex - 2, ey + 2, 4.5, 6.5, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(ex - 4, ey - 2, 2.3, 0, Math.PI * 2);
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.strokeStyle = '#2e054e';
-        ctx.lineWidth = 4.8;
-        ctx.lineCap = 'round';
+
+        // Menacing Golden Eyes with Diver-Tracking Slit Pupils!
+        const lookAng = targetDiver ? Math.atan2(targetDiver.y - by, targetDiver.x - bx) : Math.PI;
+        const lookX = Math.cos(lookAng) * 3.5;
+        const lookY = Math.sin(lookAng) * 3.2;
+
+        for (const [ex, ey] of [[-23, 3], [5, 7]]) {
+          // Dark eye socket shadow
+          ctx.fillStyle = 'rgba(26, 9, 43, 0.55)';
+          ctx.beginPath();
+          ctx.ellipse(ex, ey + 1, 13.5, 15, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Glowing golden sclera
+          const eg = ctx.createRadialGradient(ex - 2, ey - 3, 2, ex, ey, 13);
+          eg.addColorStop(0, '#fef9c3');
+          eg.addColorStop(0.65, '#facc15');
+          eg.addColorStop(1, '#ea580c');
+          ctx.fillStyle = eg;
+          ctx.strokeStyle = '#1a092b';
+          ctx.lineWidth = 2.3;
+          ctx.beginPath();
+          ctx.ellipse(ex, ey, 11.5, 13.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Tracking menacing slit pupil (widens gleefully on capture!)
+          ctx.fillStyle = '#0f0720';
+          ctx.beginPath();
+          ctx.ellipse(ex + lookX, ey + lookY, isCaptured ? 5.6 : 4.2, isCaptured ? 8.2 : 7.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Dual crisp eye highlights
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(ex + lookX - 2.6, ey + lookY - 3.2, 2.4, 0, Math.PI * 2);
+          ctx.arc(ex + lookX + 2.2, ey + lookY + 2.8, 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Sculpted heavy angry brow ridges overhanging the eyes
+        ctx.fillStyle = '#581c87';
+        ctx.strokeStyle = '#1a092b';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(bx - 34, by - 12); ctx.lineTo(bx - 12, by - 6);
-        ctx.moveTo(bx + 16, by - 8); ctx.lineTo(bx - 6, by - 4);
+        ctx.moveTo(-38, -11);
+        ctx.quadraticCurveTo(-22, -16, -8, -4);
+        ctx.quadraticCurveTo(-22, -4, -36, -4);
+        ctx.closePath();
+        ctx.fill();
         ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(22, -6);
+        ctx.quadraticCurveTo(6, -12, -6, -2);
+        ctx.quadraticCurveTo(8, 0, 20, 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
         ctx.restore();
       }
 
       drawDiver(ctx, x, y, inBoat, hasGold, caught = false) {
         ctx.save();
         ctx.translate(x, y);
-        const kick = Math.sin(this.time * (caught ? 24 : 11)) * 6;
-        if (!inBoat) ctx.rotate(caught ? 0.3 : 0.22);
+        const kick = Math.sin(this.time * (caught ? 28 : 11)) * (caught ? 7.5 : 5.5);
+        const armWave = Math.sin(this.time * (caught ? 30 : 8)) * (caught ? 9 : 3);
+        if (!inBoat) ctx.rotate(caught ? (0.28 + Math.sin(this.time * 24) * 0.14) : 0.22);
 
         ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2.1;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
-        // Flippers
+        // Articulated Legs + Ribbed Yellow/Black Scuba Flippers
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 7.5;
+        ctx.beginPath();
+        ctx.moveTo(-10, 3); ctx.lineTo(-19, 7 + kick * 0.45);
+        ctx.moveTo(-10, 8); ctx.lineTo(-17, 14 - kick * 0.45);
+        ctx.stroke();
+        ctx.strokeStyle = '#0369a1';
+        ctx.lineWidth = 4.2;
+        ctx.stroke();
+
+        // Sculpted flippers
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.9;
+        for (const [fx, fy, rot] of [[-25, 8 + kick * 0.55, -0.28], [-23, 15 - kick * 0.55, 0.22]]) {
+          ctx.save();
+          ctx.translate(fx, fy);
+          ctx.rotate(rot);
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath();
+          ctx.moveTo(7, -2);
+          ctx.lineTo(-9, -5.5);
+          ctx.quadraticCurveTo(-11, 0, -9, 5.5);
+          ctx.lineTo(7, 2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          // Flipper rib accent
+          ctx.strokeStyle = '#ca8a04';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(2, 0); ctx.lineTo(-7, 0);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Back arm (flailing up when caught!)
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        if (caught) {
+          ctx.moveTo(2, -5); ctx.lineTo(6, -18 - armWave * 0.4);
+        } else {
+          ctx.moveTo(4, -5); ctx.lineTo(13, -12 + armWave * 0.35);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+
+        // Detailed Metallic Scuba Tank + Brass Valve + Regulator Hose
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
         ctx.fillStyle = '#fbbf24';
-        ctx.beginPath();
-        ctx.ellipse(-18, 8 + kick * 0.4, 9, 4, -0.3, 0, Math.PI * 2);
+        roundRectPath(ctx, -12, -16.5, 18, 8, 3.8);
         ctx.fill(); ctx.stroke();
+        // Metallic cylinder highlight & black harness straps
+        ctx.fillStyle = '#fef08a';
+        ctx.fillRect(-9, -15, 12, 2.2);
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-7, -16.5, 3, 8);
+        ctx.fillRect(0, -16.5, 3, 8);
+        // Brass valve knob
+        ctx.fillStyle = '#d97706';
+        ctx.fillRect(5, -14.5, 4, 4);
+        ctx.strokeRect(5, -14.5, 4, 4);
+        // Black breathing hose curving to mouthpiece
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.ellipse(-16, 15 - kick * 0.4, 9, 4, 0.2, 0, Math.PI * 2);
+        ctx.moveTo(8, -12.5);
+        ctx.quadraticCurveTo(17, -15, 19, -1);
+        ctx.stroke();
+
+        // Two-Tone Neoprene Wetsuit Torso + Safety Stripe + Weight Belt
+        const suitGrad = ctx.createLinearGradient(-12, -9, 10, 10);
+        suitGrad.addColorStop(0, '#38bdf8');
+        suitGrad.addColorStop(0.55, '#0284c7');
+        suitGrad.addColorStop(1, '#0c4a6e');
+        ctx.fillStyle = suitGrad;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.1;
+        roundRectPath(ctx, -13, -9, 24, 17, 7.5);
         ctx.fill(); ctx.stroke();
 
-        // Wetsuit body
-        ctx.fillStyle = '#0ea5e9';
-        roundRectPath(ctx, -12, -8, 22, 16, 7);
-        ctx.fill(); ctx.stroke();
-        // Oxygen tank
-        ctx.fillStyle = '#facc15';
-        roundRectPath(ctx, -10, -14, 16, 7, 3);
-        ctx.fill(); ctx.stroke();
+        // Bright orange shoulder/side safety trim
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(-4, -8); ctx.lineTo(5, -8); ctx.lineTo(3, 6); ctx.lineTo(-3, 6);
+        ctx.closePath();
+        ctx.fill();
+        // Weighted black dive belt with silver buckle
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(-9, -8, 4.5, 15.5);
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillRect(-8.5, -2.5, 3.5, 5);
 
-        // Head + Dive Mask
+        // Front Arm (reaching forward or clutching gold sack, flailing if caught)
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        if (caught) {
+          ctx.moveTo(1, 5); ctx.lineTo(-3, 18 + armWave * 0.45);
+        } else {
+          ctx.moveTo(3, 4); ctx.lineTo(12, 10 - armWave * 0.3);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 3.6;
+        ctx.stroke();
+
+        // Diver Head with Neoprene Hood + Expressive Transparent Dive Mask!
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2.1;
+        // Dark neoprene wetsuit hood back
+        ctx.fillStyle = '#0c4a6e';
+        ctx.beginPath();
+        ctx.arc(13, -4.5, 10.2, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        // Face opening
         ctx.fillStyle = '#ffcdb2';
         ctx.beginPath();
-        ctx.arc(12, -4, 9, 0, Math.PI * 2);
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#7dd3fc';
-        roundRectPath(ctx, 13, -9, 9, 8, 3);
-        ctx.fill(); ctx.stroke();
+        ctx.arc(15.5, -4, 7.6, -Math.PI * 0.55, Math.PI * 0.55);
+        ctx.fill();
 
+        // Glass Dive Mask Rim + Tinted Visor
+        ctx.fillStyle = '#bae6fd';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, 13.5, -10.5, 10.5, 8.8, 3.2);
+        ctx.fill(); ctx.stroke();
+        // Expressive eyes visible behind glass visor (wide shocked O_O when caught!)
+        ctx.fillStyle = '#0f172a';
+        if (caught) {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(19.2, -6.2, 3.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(19.8, -6.2, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(19.6, -6.2, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Crisp diagonal white specular glass glint
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(15.4, -8.8); ctx.lineTo(18.2, -4.4);
+        ctx.stroke();
+
+        // Regulator Mouthpiece + Live Exhaust Micro-Bubbles!
+        ctx.fillStyle = '#334155';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(19.5, -0.5, 2.8, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        if (!inBoat) {
+          for (let bi = 0; bi < 3; bi++) {
+            const bp = (this.time * 1.9 + bi * 0.33) % 1;
+            ctx.strokeStyle = `rgba(224, 242, 254, ${(1 - bp) * 0.85})`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(21 + Math.sin(bp * 8 + bi) * 3, -4 - bp * 20, 1.5 + bp * 2, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+
+        // Bulging Golden Treasure Sack when carrying gold!
         if (hasGold) {
-          ctx.fillStyle = '#fde047';
-          ctx.strokeStyle = '#92400e';
+          ctx.save();
+          ctx.translate(10, 14);
+          // Tied sack pouch
+          const bg = ctx.createRadialGradient(-2, -2, 2, 0, 1, 11);
+          bg.addColorStop(0, '#fef08a');
+          bg.addColorStop(0.55, '#facc15');
+          bg.addColorStop(1, '#b45309');
+          ctx.fillStyle = bg;
+          ctx.strokeStyle = '#451a03';
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(8, 12, 9.5, 0, Math.PI * 2);
+          ctx.ellipse(0, 2, 10, 9, 0, 0, Math.PI * 2);
           ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#92400e';
-          ctx.font = '900 10px sans-serif';
+          // Ruffled sack neck + red tie cord
+          ctx.beginPath();
+          ctx.moveTo(-4, -6); ctx.lineTo(-6, -10); ctx.lineTo(6, -10); ctx.lineTo(4, -6);
+          ctx.closePath();
+          ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = '#dc2626';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(-4.5, -6); ctx.lineTo(4.5, -6);
+          ctx.stroke();
+          // Bold gold '$' emblem
+          ctx.fillStyle = '#78350f';
+          ctx.font = '900 10.5px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('$', 8, 13);
+          ctx.fillText('$', 0, 3);
+          ctx.restore();
         }
         ctx.restore();
       }
@@ -3342,11 +3970,28 @@
         this.combo = 0;
         this.splashLane = lane;
         this.troopers = [];
-        this.missPause = 1.3;
+        this.missPause = 1.65;
+        this.biteTimer = 0;
+        this.chompPlayed = false;
+        const mx = this.boatX[lane];
+        // Pick the closest prowling shark to charge and bite the fallen paratrooper!
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        this.sharks.forEach((s, idx) => {
+          const d = Math.abs(s.x - mx);
+          if (d < bestDist) {
+            bestDist = d;
+            bestIdx = idx;
+          }
+        });
+        this.biterIdx = bestIdx;
+        this.biterDir = mx >= this.sharks[bestIdx].x ? 1 : -1;
+        this.sharks[bestIdx].dir = this.biterDir;
+
         audio.sfxMiss();
-        this.fx.shake(7, 0.32);
-        this.fx.flash('#ff6b6b', 0.2);
-        this.fx.splash(this.boatX[lane], 346, '#bae6fd', 24);
+        this.fx.shake(7, 0.30);
+        this.fx.flash('#ff6b6b', 0.18);
+        this.fx.splash(mx, 346, '#bae6fd', 24);
       }
 
       update(dt) {
@@ -3356,22 +4001,53 @@
         this.boatBob = Math.max(0, this.boatBob - dt * 5);
         this.palmShake = Math.max(0, this.palmShake - dt * 2.5);
 
-        for (const s of this.sharks) {
+        this.sharks.forEach((s, idx) => {
           if (this.missPause > 0 && this.splashLane >= 0) {
             const tx = this.boatX[this.splashLane];
-            s.dir = tx > s.x ? 1 : -1;
-            s.x += s.dir * 135 * dt;
+            if (idx === this.biterIdx) {
+              if ((this.biteTimer || 0) < 0.45) {
+                const dx = tx - s.x;
+                if (Math.abs(dx) > 6) {
+                  s.dir = dx > 0 ? 1 : -1;
+                  this.biterDir = s.dir;
+                  s.x += s.dir * Math.min(Math.abs(dx), 480 * dt);
+                } else {
+                  s.x = tx;
+                }
+              } else {
+                s.x = tx;
+              }
+            } else {
+              s.x += s.dir * s.spd * 1.15 * dt;
+              if (s.x < 68) s.dir = 1;
+              if (s.x > 495) s.dir = -1;
+            }
           } else {
             s.x += s.dir * s.spd * dt;
             if (s.x < 68) s.dir = 1;
             if (s.x > 495) s.dir = -1;
           }
-        }
+        });
 
         if (this.missPause > 0) {
           this.missPause -= dt;
+          this.biteTimer = (this.biteTimer || 0) + dt;
+
+          // Trigger shark jaw snap SFX + water explosion right at CHOMP moment!
+          if (this.biteTimer >= 0.70 && !this.chompPlayed && this.splashLane >= 0) {
+            this.chompPlayed = true;
+            const mx = this.boatX[this.splashLane];
+            audio.sfxChomp();
+            this.fx.shake(10, 0.34);
+            this.fx.splash(mx, 342, '#e0f2fe', 28);
+            this.fx.burst(mx, 336, '#fb7185', 12, 125, 165, 3.8);
+            this.fx.popup(mx, 294, 'CHOMP!', '#fb7185', 1.25);
+          }
+
           if (this.missPause <= 0) {
             this.splashLane = -1;
+            this.biteTimer = 0;
+            this.chompPlayed = false;
             if (this.misses >= this.maxMisses) {
               this.cb.onGameOver(this.score);
             } else {
@@ -3438,27 +4114,16 @@
         // Rescue Rowboat
         this.drawBoat(ctx);
 
-        // Sharks prowling
-        for (const s of this.sharks) {
+        // Sharks prowling (hide biter's fin once it erupts out of the waves for the chomp!)
+        const bitingNow = this.missPause > 0 && this.splashLane >= 0 && (this.biteTimer || 0) >= 0.42;
+        this.sharks.forEach((s, idx) => {
+          if (bitingNow && idx === this.biterIdx) return;
           this.drawSharkFin(ctx, s.x, 356 + Math.sin(this.time * 4 + s.x) * 2, s.dir);
-        }
+        });
 
-        // Splashed swimmer on miss
+        // Fallen Paratrooper & Shark Lunge/Bite Sequence on Miss!
         if (this.missPause > 0 && this.splashLane >= 0) {
-          const mx = this.boatX[this.splashLane];
-          const bob = Math.sin(this.time * 22) * 4;
-          ctx.fillStyle = '#ffcdb2';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.arc(mx, 342 + bob, 7.5, 0, Math.PI * 2);
-          ctx.fill(); ctx.stroke();
-          ctx.strokeStyle = '#ffcdb2';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.moveTo(mx - 12, 346); ctx.lineTo(mx - 18, 334 + bob);
-          ctx.moveTo(mx + 12, 346); ctx.lineTo(mx + 18, 334 - bob);
-          ctx.stroke();
+          this.drawSharkBiteSequence(ctx, this.boatX[this.splashLane], this.biteTimer || 0, this.biterDir || 1);
         }
 
         // Live translucent foreground rolling sea wave crest
@@ -3692,17 +4357,237 @@
         ctx.save();
         ctx.translate(x, y);
         ctx.scale(dir, 1);
-        ctx.fillStyle = '#334155';
+
+        // Trailing white water wake behind the swimming shark (-x side when moving +x!)
+        ctx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-12, 7); ctx.lineTo(-24 - Math.sin(this.time * 12) * 3, 7);
+        ctx.moveTo(-15, 10.5); ctx.lineTo(-28 + Math.cos(this.time * 11) * 3, 10.5);
+        ctx.stroke();
+
+        // Correct anatomical dorsal fin: convex leading edge on FRONT (+x) sweeping UP & BACK to tip (-8, -14), concave trailing edge on BACK (-x)
+        const fg = ctx.createLinearGradient(-10, -14, 12, 8);
+        fg.addColorStop(0, '#64748b');
+        fg.addColorStop(0.55, '#334155');
+        fg.addColorStop(1, '#1e293b');
+        ctx.fillStyle = fg;
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(-12, 8);
-        ctx.quadraticCurveTo(-4, -14, 10, -10);
-        ctx.quadraticCurveTo(4, -2, 8, 8);
+        ctx.moveTo(13, 8);
+        ctx.quadraticCurveTo(5, -10, -8, -14);
+        ctx.quadraticCurveTo(-2, -1, -11, 8);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+
+        // Subtle sunlit highlight rim along leading edge
+        ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(9, 5);
+        ctx.quadraticCurveTo(3, -7, -5, -11);
+        ctx.stroke();
+
         ctx.restore();
+      }
+
+      drawSharkBiteSequence(ctx, mx, t, biterDir) {
+        const bob = Math.sin(this.time * 24) * 3.5;
+
+        // 1. Collapsed parachute fabric floating beside splash point
+        ctx.save();
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(mx + 22, 353 + Math.sin(this.time * 5) * 2, 13, 4.5, 0.1, 0, Math.PI * 2);
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
+
+        // 2. Fallen Paratrooper flailing on surface (until bitten & dragged under at t = 0.74s)
+        if (t < 0.78) {
+          const swallowed = t > 0.66 ? clamp((t - 0.66) / 0.12, 0, 1) : 0;
+          const sy = 342 + bob + swallowed * 18;
+          ctx.save();
+          ctx.globalAlpha = 1 - swallowed * 0.7;
+          // Water ripple ring
+          ctx.strokeStyle = 'rgba(224, 242, 254, 0.78)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(mx, 351, 16 + Math.sin(this.time * 16) * 3, 4.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Flailing arms
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 5.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(mx - 8, sy + 4); ctx.lineTo(mx - 18, sy - 9 + bob);
+          ctx.moveTo(mx + 8, sy + 4); ctx.lineTo(mx + 18, sy - 9 - bob);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffcdb2';
+          ctx.lineWidth = 3;
+          ctx.stroke();
+
+          // Blue uniform shoulders + panicked head
+          ctx.fillStyle = '#2563eb';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.8;
+          roundRectPath(ctx, mx - 8, sy + 2, 16, 10, 4);
+          ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#ffcdb2';
+          ctx.beginPath();
+          ctx.arc(mx, sy - 3, 7.5, 0, Math.PI * 2);
+          ctx.fill(); ctx.stroke();
+          // Shocked O mouth & eyes
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(mx - 2.6, sy - 5, 1.3, 0, Math.PI * 2);
+          ctx.arc(mx + 2.6, sy - 5, 1.3, 0, Math.PI * 2);
+          ctx.ellipse(mx, sy - 0.5, 2.2, 2.8, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 3. Giant Great White Shark Erupting, Chomp-Biting & Dragging Under! (t >= 0.42s)
+        if (t >= 0.42) {
+          let rise = 0;
+          let jawOpen = 1;
+          let chompShake = 0;
+          if (t < 0.64) {
+            // Bursting up out of waves with jaws wide open!
+            rise = clamp((t - 0.42) / 0.20, 0, 1);
+            jawOpen = 0.85 + 0.15 * rise;
+          } else if (t < 1.12) {
+            // SNAP jaws shut & shake!
+            rise = 1.0;
+            jawOpen = clamp(1 - (t - 0.64) / 0.10, 0.05, 1);
+            if (t >= 0.72) chompShake = Math.sin(this.time * 48) * 3.5;
+          } else {
+            // Sinking back down into the ocean with prey!
+            const sink = clamp((t - 1.12) / 0.46, 0, 1);
+            rise = 1 - sink;
+            jawOpen = 0.05;
+          }
+
+          const sharkY = 386 - rise * 56;
+          ctx.save();
+          // Clip below waterline crest so shark emerges & sinks cleanly into the sea!
+          ctx.beginPath();
+          ctx.rect(mx - 58, 250, 116, 124);
+          ctx.clip();
+
+          ctx.translate(mx + chompShake, sharkY);
+          ctx.scale(biterDir, 1);
+
+          const jawAng = jawOpen * 0.46;
+
+          // Vivid red mouth interior behind jaws
+          ctx.fillStyle = '#9f1239';
+          ctx.beginPath();
+          ctx.ellipse(2, 2, 22, 16 * Math.max(0.25, jawOpen), 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // LOWER JAW (rotates downward when open, snaps upward on CHOMP!)
+          ctx.save();
+          ctx.translate(-8, 12);
+          ctx.rotate(jawAng * 0.85);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(-18, 26);
+          ctx.lineTo(-10, -2);
+          ctx.quadraticCurveTo(10, -4, 28, -2);
+          ctx.quadraticCurveTo(24, 16, 6, 26);
+          ctx.closePath();
+          ctx.fill(); ctx.stroke();
+          // Lower razor teeth
+          ctx.fillStyle = '#ffffff';
+          ctx.lineWidth = 1.3;
+          for (let tx = -4; tx <= 20; tx += 6) {
+            ctx.beginPath();
+            ctx.moveTo(tx - 3, -2);
+            ctx.lineTo(tx, -9.5);
+            ctx.lineTo(tx + 3, -2);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+          }
+          ctx.restore();
+
+          // UPPER HEAD & SNOUT (rotates back when open, slams down on CHOMP!)
+          ctx.save();
+          ctx.translate(-10, 4);
+          ctx.rotate(-jawAng);
+          const sg = ctx.createLinearGradient(-18, -32, 28, 6);
+          sg.addColorStop(0, '#64748b');
+          sg.addColorStop(0.55, '#334155');
+          sg.addColorStop(1, '#1e293b');
+          ctx.fillStyle = sg;
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(-22, 22);
+          ctx.quadraticCurveTo(-18, -22, 10, -28);
+          ctx.quadraticCurveTo(28, -22, 34, -4);
+          ctx.quadraticCurveTo(14, 0, -8, 2);
+          ctx.closePath();
+          ctx.fill(); ctx.stroke();
+
+          // Fierce gill slits
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.8;
+          for (const gx of [-12, -8, -4]) {
+            ctx.beginPath();
+            ctx.moveTo(gx, -4); ctx.lineTo(gx - 2, 7);
+            ctx.stroke();
+          }
+
+          // Menacing predator eye + angry brow
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(10, -13, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(11.2, -14.2, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(4, -18); ctx.lineTo(16, -14);
+          ctx.stroke();
+
+          // Upper razor teeth!
+          ctx.fillStyle = '#ffffff';
+          ctx.lineWidth = 1.3;
+          for (let tx = -2; tx <= 26; tx += 6.2) {
+            ctx.beginPath();
+            ctx.moveTo(tx - 3.2, -1);
+            ctx.lineTo(tx, 7.5);
+            ctx.lineTo(tx + 3.2, -1);
+            ctx.closePath();
+            ctx.fill(); ctx.stroke();
+          }
+          ctx.restore();
+
+          ctx.restore();
+
+          // Foaming white surf ring around the shark's breach waterline!
+          ctx.save();
+          ctx.fillStyle = 'rgba(240, 249, 255, 0.85)';
+          for (let fi = -2; fi <= 2; fi++) {
+            const fx = mx + fi * 12 + Math.sin(this.time * 18 + fi) * 2;
+            const fy = 365 + Math.cos(this.time * 15 + fi * 2) * 2.5;
+            ctx.beginPath();
+            ctx.arc(fx, fy, 6.5 - Math.abs(fi) * 0.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
       }
     }
 
@@ -4432,6 +5317,22 @@
         ctx.font = '900 11px -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(`金袋 x${game.carrying} 返船!`, 357, 21);
+      }
+
+      // Ball active ball count pill (A: 2->3球, B: 3->4球)
+      if (game.id === 'ball' && game.balls) {
+        const nBalls = game.balls.length;
+        const upgraded = game.extraBallAdded;
+        ctx.fillStyle = upgraded ? 'rgba(74, 222, 128, 0.24)' : 'rgba(56, 189, 248, 0.22)';
+        ctx.strokeStyle = upgraded ? '#4ade80' : '#38bdf8';
+        ctx.lineWidth = 1.4;
+        roundRectPath(ctx, 314, 10, 46, 21, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = upgraded ? '#bbf7d0' : '#bae6fd';
+        ctx.font = '900 10.5px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${nBalls}球`, 337, 21);
       }
 
       // Right: High Score & Current Score
