@@ -789,6 +789,7 @@
     const LOGICAL_W = 640;
     const LOGICAL_H = 400;
     const STORAGE_KEY = 'gw_hd_collection_scores_v1';
+    const RECORD_STORAGE_KEY = 'gw_hd_collection_records_v2';
 
     const GAMES = [
       {
@@ -808,8 +809,8 @@
         code: 'AC-01',
         name: '接波',
         en: 'BALL',
-        desc: '左右手位接住拋物線飛球，升級加球配深層鬼影變幻球',
-        descLines: ['A: 3檔 2→3 球 · B: 4檔 3→4 球', '3次機會 · 若隱若現鬼影變幻球'],
+        desc: '左右手位接住拋物線飛球，LV11+ 變軌及雙球軌挑戰',
+        descLines: ['A: 3檔 2→4 球 · B: 4檔 3→5 球', 'LV11+ 隨機變軌 · 雙球軌＋深層鬼影'],
         accent: '#2ec4b6',
         accent2: '#ffbf69',
         bgTop: '#16213e',
@@ -887,6 +888,42 @@
     function saveHighScores(scores) {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(scores));
+      } catch (_) {}
+    }
+
+    function loadBestRecords(legacyScores) {
+      const defaults = {};
+      for (const g of GAMES) {
+        const legA = legacyScores && legacyScores[g.id] ? (Number(legacyScores[g.id].A) || 0) : 0;
+        const legB = legacyScores && legacyScores[g.id] ? (Number(legacyScores[g.id].B) || 0) : 0;
+        defaults[g.id] = {
+          A: { score: legA, level: legA > 0 ? 1 : 0 },
+          B: { score: legB, level: legB > 0 ? 1 : 0 }
+        };
+      }
+      try {
+        const raw = localStorage.getItem(RECORD_STORAGE_KEY);
+        if (!raw) return defaults;
+        const parsed = JSON.parse(raw);
+        for (const g of GAMES) {
+          for (const m of ['A', 'B']) {
+            const r = parsed && parsed[g.id] && parsed[g.id][m];
+            if (r && typeof r === 'object') {
+              const sc = Number(r.score) || 0;
+              const lv = Number(r.level) || (sc > 0 ? 1 : 0);
+              if (sc > defaults[g.id][m].score || (sc === defaults[g.id][m].score && lv > defaults[g.id][m].level)) {
+                defaults[g.id][m] = { score: sc, level: lv };
+              }
+            }
+          }
+        }
+      } catch (_) {}
+      return defaults;
+    }
+
+    function saveBestRecords(records) {
+      try {
+        localStorage.setItem(RECORD_STORAGE_KEY, JSON.stringify(records));
       } catch (_) {}
     }
 
@@ -1188,6 +1225,11 @@
         this.playTone(1320, 0.11, 'triangle', 0.18, 0.055, 880);
       }
 
+      sfxShift() {
+        this.playTone(740, 0.07, 'triangle', 0.20, 0, 1175);
+        this.playTone(1175, 0.08, 'sine', 0.18, 0.05, 1480);
+      }
+
       sfxExtraBall() {
         const notes = [523, 659, 784, 1047, 1319];
         notes.forEach((f, idx) => this.playTone(f, 0.095, 'square', 0.22, idx * 0.055));
@@ -1442,7 +1484,6 @@
 
       addScore(pts, x, y, label) {
         this.score += pts;
-        this.cb.onScore(this.score);
         this.fx.popup(x, y, label || `+${pts}`, pts > 1 ? '#64f5a8' : '#ffe066', pts > 1 ? 1.15 : 0.95);
 
         const newLevel = clamp(1 + Math.floor(this.score / 20), 1, 10);
@@ -1451,6 +1492,7 @@
           audio.sfxLevelUp();
           this.fx.banner(`LV ${this.level} · SPEED UP!`, '#ffe066');
         }
+        this.cb.onScore(this.score, this.level);
 
         if (!this.cleared200 && this.score >= 200) {
           this.cleared200 = true;
@@ -1624,7 +1666,7 @@
           if (this.missPause <= 0) {
             this.missedJumper = null;
             if (this.misses >= this.maxMisses) {
-              this.cb.onGameOver(this.score);
+              this.cb.onGameOver(this.score, this.level);
             } else {
               this.beatTimer = 0;
               this.nextSpawnBeat = this.beatNum + 1;
@@ -2042,7 +2084,7 @@
     class BallGame {
       constructor(mode, fx, callbacks) {
         this.id = 'ball';
-        this.mode = mode; // 'A' (3 stances, 2->3 balls, +1) or 'B' (4 stances, 3->4 balls, +10)
+        this.mode = mode; // 'A' (3 stances, 2->3->4 balls EX, +1) or 'B' (4 stances, 3->4 balls, +10)
         this.fx = fx;
         this.cb = callbacks;
 
@@ -2053,6 +2095,7 @@
         this.catches = 0;
         this.phantomCatches = 0;
         this.stealthCatches = 0;
+        this.shiftCount = 0;
         this.level = 1;
         this.misses = 0;
         this.maxMisses = 3; // 3 lives like Fire / Octopus / Parachute!
@@ -2061,6 +2104,15 @@
         this.extraBallLv = this.mode === 'A' ? 4 : 5;
         this.extraBallAdded = false;
         this.pendingExtraBall = false;
+
+        // Game A LV 11+ EX state (speed stays locked at LV 10!)
+        this.stage4Active = false;
+        this.stageTransition = null;
+        this.waveQueue = [];
+        this.targetDoubleTrack = 'outer';
+        this.currentDoubleTrack = 'outer';
+        this.lv21CatchCounter = 0;
+
         this.combo = 0;
         this.time = 0;
         this.handBounceL = 0;
@@ -2085,70 +2137,136 @@
           this.halfSpan = 122;
           this.slotStep = 50;
           this.allSlotHalfWs = [72, 122, 172];
-          this.extraBallDef = {
-            name: 'inner', halfW: 72, height: 112, steps: 6,
-            color: '#38bdf8', glow: '#7dd3fc', leftPos: 2, rightPos: 0
+          this.trackOrder = ['outer', 'middle', 'inner'];
+          this.trackDefs = {
+            inner:  { name: 'inner',  label: '內', halfW: 72,  height: 112, steps: 6,  color: '#38bdf8', glow: '#7dd3fc', leftPos: 2, rightPos: 0 },
+            middle: { name: 'middle', label: '中', halfW: 122, height: 158, steps: 6,  color: '#fbbf24', glow: '#fde68a', leftPos: 1, rightPos: 1 },
+            outer:  { name: 'outer',  label: '外', halfW: 172, height: 198, steps: 12, color: '#fb7185', glow: '#fecdd3', leftPos: 0, rightPos: 2 }
           };
+          this.extraBallDef = this.trackDefs.inner;
         } else {
           this.halfSpan = 123;
           this.slotStep = 42;
           this.allSlotHalfWs = [60, 102, 144, 186];
-          this.extraBallDef = {
-            name: 'midInner', halfW: 102, height: 134, steps: 8,
-            color: '#4ade80', glow: '#86efac', leftPos: 2, rightPos: 1
+          this.trackOrder = ['outer', 'midOuter', 'midInner', 'inner'];
+          this.trackDefs = {
+            inner:    { name: 'inner',    label: '內',   halfW: 60,  height: 108, steps: 8,  color: '#38bdf8', glow: '#7dd3fc', leftPos: 3, rightPos: 0 },
+            midInner: { name: 'midInner', label: '中內', halfW: 102, height: 134, steps: 8,  color: '#4ade80', glow: '#86efac', leftPos: 2, rightPos: 1 },
+            midOuter: { name: 'midOuter', label: '中外', halfW: 144, height: 160, steps: 16, color: '#fbbf24', glow: '#fde68a', leftPos: 1, rightPos: 2 },
+            outer:    { name: 'outer',    label: '外',   halfW: 186, height: 200, steps: 16, color: '#fb7185', glow: '#fecdd3', leftPos: 0, rightPos: 3 }
           };
+          this.extraBallDef = this.trackDefs.midInner;
         }
 
         this.initBalls(false);
         this.dropState = null;
       }
 
+      makeBall(def, step, dir, stepsOverride = null) {
+        return {
+          def,
+          fromDef: def,
+          steps: stepsOverride || def.steps,
+          step,
+          dir,
+          trail: [],
+          phantom: false,
+          mirageSign: def.halfW >= 160 ? -1 : 1,
+          shifter: false,
+          isShifting: false
+        };
+      }
+
       initBalls(includeExtra) {
+        this.waveQueue = [];
         if (this.mode === 'A') {
           // Mathematically disjoint mod 6 landings: middle (0 mod 6), outer (2 mod 6), inner (4 mod 6)
           this.balls = [
-            {
-              def: { name: 'middle', halfW: 122, height: 158, steps: 6, color: '#fbbf24', glow: '#fde68a', leftPos: 1, rightPos: 1 },
-              step: 0, dir: 1, trail: [], phantom: false, mirageSign: 1
-            },
-            {
-              def: { name: 'outer', halfW: 172, height: 198, steps: 12, color: '#fb7185', glow: '#fecdd3', leftPos: 0, rightPos: 2 },
-              step: 4, dir: 1, trail: [], phantom: false, mirageSign: -1
-            }
+            this.makeBall(this.trackDefs.middle, 0, 1, 6),
+            this.makeBall(this.trackDefs.outer,  4, 1, 12)
           ];
           if (includeExtra) {
-            this.balls.push({
-              def: this.extraBallDef,
-              step: 2, dir: 1, trail: [], phantom: false, mirageSign: 1
-            });
+            this.balls.push(this.makeBall(this.trackDefs.inner, 2, 1, 6));
           }
         } else {
           // Mathematically disjoint mod 8 landings: inner (0), midOuter (2), outer (4), midInner (6)
           this.balls = [
-            {
-              def: { name: 'inner', halfW: 60, height: 108, steps: 8, color: '#38bdf8', glow: '#7dd3fc', leftPos: 3, rightPos: 0 },
-              step: 0, dir: 1, trail: [], phantom: false, mirageSign: 1
-            },
-            {
-              def: { name: 'midOuter', halfW: 144, height: 160, steps: 16, color: '#fbbf24', glow: '#fde68a', leftPos: 1, rightPos: 2 },
-              step: 6, dir: 1, trail: [], phantom: false, mirageSign: -1
-            },
-            {
-              def: { name: 'outer', halfW: 186, height: 200, steps: 16, color: '#fb7185', glow: '#fecdd3', leftPos: 0, rightPos: 3 },
-              step: 4, dir: 1, trail: [], phantom: false, mirageSign: -1
-            }
+            this.makeBall(this.trackDefs.inner,    0, 1, 8),
+            this.makeBall(this.trackDefs.midOuter, 6, 1, 16),
+            this.makeBall(this.trackDefs.outer,    4, 1, 16)
           ];
           if (includeExtra) {
-            this.balls.push({
-              def: this.extraBallDef,
-              step: 2, dir: 1, trail: [], phantom: false, mirageSign: 1
-            });
+            this.balls.push(this.makeBall(this.trackDefs.midInner, 2, 1, 8));
           }
         }
+        this.syncShifters();
+      }
+
+      syncShifters() {
+        const quota = (this.level >= 11 && this.level < 15 && !this.stage4Active)
+          ? (this.level >= 13 ? 2 : 1)
+          : 0;
+        for (let i = 0; i < this.balls.length; i++) {
+          this.balls[i].shifter = i < quota;
+        }
+      }
+
+      initStage4Wave(doubleTrackName) {
+        // LV 15+ Double-Track Extra Ball Stage:
+        // Game A: 4 balls on 3 tracks (mod 8: beats 0, 2, 4, 6; double track on 2 & 6 -> 4 beats apart!)
+        // Game B: 5 balls on 4 tracks (mod 10: beats 0, 2, 4, 6, 8; double track on 2 & 8 -> 4/6 beats apart!)
+        const doubleName = this.trackDefs[doubleTrackName] ? doubleTrackName : 'outer';
+        const singles = this.trackOrder.filter(n => n !== doubleName);
+        const waveSteps = this.mode === 'B' ? 10 : 8;
+        this.targetDoubleTrack = doubleName;
+        this.currentDoubleTrack = doubleName;
+        this.beatNum = 0;
+        this.beatTimer = 0;
+        this.balls = [
+          this.makeBall(this.trackDefs[singles[0]], 0, 1, waveSteps)
+        ];
+        if (this.mode === 'B') {
+          this.waveQueue = [
+            { beat: 2, track: doubleName, steps: waveSteps },
+            { beat: 4, track: singles[1], steps: waveSteps },
+            { beat: 6, track: singles[2], steps: waveSteps },
+            { beat: 8, track: doubleName, steps: waveSteps }
+          ];
+        } else {
+          this.waveQueue = [
+            { beat: 2, track: doubleName, steps: waveSteps },
+            { beat: 4, track: singles[1], steps: waveSteps },
+            { beat: 6, track: doubleName, steps: waveSteps }
+          ];
+        }
+      }
+
+      getTrackCounts() {
+        const counts = {};
+        for (const t of this.trackOrder) counts[t] = 0;
+        for (const b of this.balls) {
+          if (counts[b.def.name] !== undefined) counts[b.def.name]++;
+        }
+        for (const q of this.waveQueue) {
+          if (counts[q.track] !== undefined) counts[q.track]++;
+        }
+        return counts;
+      }
+
+      getHudBallLabel() {
+        const totalBalls = this.balls.length + this.waveQueue.length;
+        if (this.stage4Active) {
+          const lbl = (this.trackDefs[this.currentDoubleTrack] || this.trackDefs.outer).label;
+          return `${totalBalls}球·${lbl}x2`;
+        }
+        if (this.level >= 13) return `${totalBalls}球·2變`;
+        if (this.level >= 11) return `${totalBalls}球·1變`;
+        return `${totalBalls}球`;
       }
 
       resumeAfterMiss() {
         this.dropState = null;
+        this.stageTransition = null;
         this.beatNum = 0;
         this.beatTimer = 0;
         this.combo = 0;
@@ -2156,7 +2274,11 @@
           this.pendingExtraBall = false;
           this.extraBallAdded = true;
         }
-        this.initBalls(this.extraBallAdded);
+        if (this.stage4Active) {
+          this.initStage4Wave(this.targetDoubleTrack);
+        } else {
+          this.initBalls(this.extraBallAdded);
+        }
         const rem = this.maxMisses - this.misses;
         this.fx.popup(this.cx, 155, `剩餘 ${rem} 次機會`, '#fde047', 1.1);
       }
@@ -2174,9 +2296,21 @@
         return (posVal - (this.posCount - 1) / 2) * this.slotStep;
       }
 
+      getEffectiveSpeedLevel() {
+        if (this.stage4Active) {
+          // Ease back to LV 8 speed when the extra-ball double-track stage starts at LV 15,
+          // then gently re-ramp back to LV 10!
+          // LV 15-16: 8.0 | LV 17-18: 8.5 | LV 19-20: 9.0 | LV 21-22: 9.5 | LV 23+: 10.0
+          const steps = Math.floor(Math.max(0, this.level - 15) / 2);
+          return Math.min(10, 8 + steps * 0.5);
+        }
+        return Math.min(this.level, 10);
+      }
+
       getBeatDuration() {
+        const speedLv = this.getEffectiveSpeedLevel();
         const base = this.mode === 'A' ? 0.48 : 0.40;
-        const speedUp = Math.min(0.165, (this.level - 1) * 0.0175);
+        const speedUp = Math.min(0.165, (speedLv - 1) * 0.0175);
         const breather = (this.catches >= 50 && (this.catches % 50) < 3) ? 0.032 : 0;
         const minFloor = this.mode === 'A' ? 0.27 : 0.235;
         return Math.max(minFloor, base - speedUp + breather);
@@ -2190,28 +2324,58 @@
         }
       }
 
-      ballXY(def, fStep) {
-        const u = clamp(fStep / def.steps, 0, 1);
+      ballXY(def, fStep, stepsOverride = null) {
+        const steps = stepsOverride || def.steps;
+        const u = clamp(fStep / steps, 0, 1);
         const x = this.cx + lerp(-def.halfW, def.halfW, u);
         const y = this.handY - 12 - 4 * def.height * u * (1 - u);
         return { x, y };
       }
 
+      ballArcXY(b, fStep) {
+        const steps = b.steps || b.def.steps;
+        const u = clamp(fStep / steps, 0, 1);
+        const fromDef = b.fromDef || b.def;
+        const toDef = b.def;
+        if (fromDef === toDef) {
+          const x = this.cx + lerp(-toDef.halfW, toDef.halfW, u);
+          const y = this.handY - 12 - 4 * toDef.height * u * (1 - u);
+          return { x, y };
+        }
+        // Smooth asymmetric parabola from launch hand (fromDef) to new target hand (toDef)!
+        const flightU = b.dir > 0 ? u : (1 - u);
+        const startX = this.cx + (b.dir > 0 ? -fromDef.halfW : fromDef.halfW);
+        const endX   = this.cx + (b.dir > 0 ?  toDef.halfW   : -toDef.halfW);
+        const x = lerp(startX, endX, flightU);
+        const peakH = lerp(fromDef.height, toDef.height, flightU);
+        const y = this.handY - 12 - 4 * peakH * flightU * (1 - flightU);
+        return { x, y };
+      }
+
+      pickRandomOtherTrack(excludeName) {
+        const pool = this.trackOrder.filter(n => n !== excludeName);
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+
       stepBeat() {
         this.beatNum++;
+        const effLv = Math.min(this.level, 10);
+        const speedLv = this.getEffectiveSpeedLevel();
         audio.sfxTick(this.beatNum % 2 === 0);
-        audio.setTempoScale(1 + Math.min(0.26, (this.level - 1) * 0.028));
+        audio.setTempoScale(1 + Math.min(0.26, (speedLv - 1) * 0.028));
 
         for (const b of this.balls) {
           b.step += b.dir;
 
-          if (b.step <= 0 || b.step >= b.def.steps) {
+          if (b.step <= 0 || b.step >= b.steps) {
             const isLeft = b.step <= 0;
-            b.step = isLeft ? 0 : b.def.steps;
+            b.step = isLeft ? 0 : b.steps;
             const needPos = isLeft ? b.def.leftPos : b.def.rightPos;
 
             if (this.pos === needPos) {
               b.dir = isLeft ? 1 : -1;
+              b.fromDef = b.def; // Caught cleanly in b.def's hand!
+              b.isShifting = false;
               this.combo++;
               this.catches++;
 
@@ -2225,7 +2389,6 @@
               if (prevPhantom === 'stealth') this.stealthCatches++;
 
               this.score += pts;
-              this.cb.onScore(this.score);
               if (isLeft) this.handBounceL = 1;
               else this.handBounceR = 1;
 
@@ -2239,21 +2402,74 @@
                 this.clearMissBonus();
               }
 
-              const newLevel = clamp(1 + Math.floor(this.catches / 12), 1, 10);
+              const newLevel = clamp(1 + Math.floor(this.catches / 12), 1, 99);
+              let triggerStageWave = false;
               if (newLevel > this.level) {
                 this.level = newLevel;
                 audio.sfxLevelUp();
-                if (this.level === 6) {
+
+                if (this.level === 11) {
+                  this.syncShifters();
+                  this.fx.banner('LV 11 · 單球隨機變軌！', '#2dd4bf');
+                } else if (this.level === 13) {
+                  this.syncShifters();
+                  this.fx.banner('LV 13 · 雙球隨機變軌！', '#2dd4bf');
+                } else if (this.level === 15 && !this.stage4Active) {
+                  this.stage4Active = true;
+                  this.extraBallAdded = true;
+                  this.pendingExtraBall = false;
+                  this.targetDoubleTrack = 'outer';
+                  this.currentDoubleTrack = 'outer';
+                  this.syncShifters();
+                  for (const ob of this.balls) {
+                    const op = this.ballArcXY(ob, ob.step);
+                    this.fx.burst(op.x, op.y, '#4ade80', 10, 120, 140, 3.6);
+                  }
+                  audio.sfxExtraBall();
+                  this.fx.banner(
+                    this.mode === 'B' ? 'LV 15 · 五球登場（外軌雙球）！' : 'LV 15 · 四球登場（外軌雙球）！',
+                    '#4ade80'
+                  );
+                  this.stageTransition = { timer: 0.9 };
+                  triggerStageWave = true;
+                } else if (this.level === 17 && this.stage4Active) {
+                  this.targetDoubleTrack = this.mode === 'B' ? 'midOuter' : 'middle';
+                  this.fx.banner(this.mode === 'B' ? 'LV 17 · 中外軌雙球！' : 'LV 17 · 中間軌雙球！', '#fbbf24');
+                } else if (this.level === 19 && this.stage4Active) {
+                  this.targetDoubleTrack = this.mode === 'B' ? 'midInner' : 'inner';
+                  this.fx.banner(this.mode === 'B' ? 'LV 19 · 中內軌雙球！' : 'LV 19 · 最內軌雙球！', '#4ade80');
+                } else if (this.level === 21 && this.stage4Active) {
+                  if (this.mode === 'B') {
+                    this.targetDoubleTrack = 'inner';
+                    this.fx.banner('LV 21 · 最內軌雙球！', '#38bdf8');
+                  } else {
+                    this.lv21CatchCounter = 0;
+                    this.targetDoubleTrack = this.pickRandomOtherTrack(this.currentDoubleTrack);
+                    const lbl = this.trackDefs[this.targetDoubleTrack].label;
+                    this.fx.banner(`LV 21 · 隨機雙球轉軌（${lbl}軌）！`, '#e879f9');
+                  }
+                } else if (this.mode === 'B' && this.level === 23 && this.stage4Active) {
+                  this.lv21CatchCounter = 0;
+                  this.targetDoubleTrack = this.pickRandomOtherTrack(this.currentDoubleTrack);
+                  const lbl = this.trackDefs[this.targetDoubleTrack].label;
+                  this.fx.banner(`LV 23 · 四軌隨機雙球（${lbl}軌）！`, '#e879f9');
+                } else if (this.level === 6) {
                   this.fx.banner('LV 6 · 深層鬼影解鎖！', '#e879f9');
-                } else {
+                } else if (this.level <= 10) {
                   this.fx.banner(`LV ${this.level} · SPEED UP!`, '#7dd3fc');
+                } else {
+                  this.fx.banner(`LV ${this.level} · EX STAGE!`, '#f0abfc');
                 }
-                if (this.level >= this.extraBallLv && !this.extraBallAdded && !this.pendingExtraBall) {
+
+                if (this.level >= this.extraBallLv && !this.extraBallAdded && !this.pendingExtraBall && !this.stage4Active) {
                   this.pendingExtraBall = true;
                 }
               }
 
-              const pt = this.ballXY(b.def, b.step);
+              this.cb.onScore(this.score, this.level);
+              if (triggerStageWave) return;
+
+              const pt = this.ballArcXY(b, b.step);
               if (prevPhantom === 'stealth') {
                 audio.sfxBank();
                 this.fx.burst(pt.x, pt.y, '#e879f9', 20, 175, 200, 4.5);
@@ -2268,12 +2484,52 @@
                 this.fx.popup(pt.x, pt.y - 24, `+${pts}`, b.def.glow, 1.0);
               }
 
+              // LV 11-14 (both A & B): Random track-morphing (1 ball at LV 11-12, 2 balls at LV 13-14; zero collisions!)
+              if (!this.stage4Active && this.level >= 11 && this.level < 15) {
+                this.syncShifters();
+                if (b.shifter && Math.random() < 0.85) {
+                  const nextName = this.pickRandomOtherTrack(b.fromDef.name);
+                  b.def = this.trackDefs[nextName];
+                  b.isShifting = true;
+                  this.shiftCount++;
+                  audio.sfxShift();
+                  this.fx.burst(pt.x, pt.y - 6, '#2dd4bf', 8, 85, 75, 3);
+                }
+              }
+
+              // Random Double-Ball Track Rotation (Game A: LV 21+, Game B: LV 23+)
+              const randomDoubleStartLv = this.mode === 'B' ? 23 : 21;
+              if (this.stage4Active && this.level >= randomDoubleStartLv) {
+                this.lv21CatchCounter++;
+                if (this.lv21CatchCounter >= 8 && this.currentDoubleTrack === this.targetDoubleTrack) {
+                  this.lv21CatchCounter = 0;
+                  this.targetDoubleTrack = this.pickRandomOtherTrack(this.currentDoubleTrack);
+                  const lbl = this.trackDefs[this.targetDoubleTrack].label;
+                  this.fx.banner(`雙球轉軌 · ${lbl}軌 x2！`, '#e879f9');
+                }
+              }
+
+              // Smooth live 1-ball migration whenever targetDoubleTrack changes (A: LV17/19/21+, B: LV17/19/21/23+)
+              if (this.stage4Active && this.waveQueue.length === 0) {
+                const counts = this.getTrackCounts();
+                if (counts[b.def.name] >= 2 && b.def.name !== this.targetDoubleTrack) {
+                  const nextDef = this.trackDefs[this.targetDoubleTrack];
+                  b.def = nextDef;
+                  b.isShifting = true;
+                  this.currentDoubleTrack = this.targetDoubleTrack;
+                  this.shiftCount++;
+                  audio.sfxShift();
+                  this.fx.burst(pt.x, pt.y - 8, '#fde047', 10, 95, 80, 3.4);
+                  this.fx.popup(pt.x, pt.y - 44, `轉${nextDef.label}軌!`, '#2dd4bf', 1.0);
+                }
+              }
+
               // 3-Tier Phantom Trick Balls:
               // LV 2-3: 'flicker' | LV 4-5: 'flicker'/'mirage' | LV 6+: 'stealth' (ultra-elusive!) & 'mirage'
               const activePhantoms = this.balls.filter(other => other !== b && other.phantom).length;
               const maxPhantoms = this.level >= 7 ? 2 : 1;
               if (this.level >= 2 && activePhantoms < maxPhantoms) {
-                const chance = clamp(0.24 + (this.level - 2) * 0.045, 0.24, 0.52);
+                const chance = clamp(0.24 + (effLv - 2) * 0.045, 0.24, 0.52);
                 if (Math.random() < chance) {
                   if (this.level >= 6) {
                     b.phantom = Math.random() < 0.65 ? 'stealth' : 'mirage';
@@ -2290,7 +2546,7 @@
             } else {
               this.misses++;
               this.combo = 0;
-              const pt = this.ballXY(b.def, b.step);
+              const pt = this.ballArcXY(b, b.step);
               this.dropState = {
                 x: pt.x,
                 y: pt.y,
@@ -2307,22 +2563,31 @@
           }
         }
 
-        // Inject extra ball cleanly on its exact disjoint phase slot (A: 4 mod 6, B: 6 mod 8)
-        if (this.pendingExtraBall && !this.extraBallAdded) {
+        // Launch queued staggered balls for LV 15+ extra-ball wave-in (A: beats 2,4,6 mod 8; B: beats 2,4,6,8 mod 10)
+        if (this.waveQueue.length > 0) {
+          for (let i = this.waveQueue.length - 1; i >= 0; i--) {
+            if (this.beatNum >= this.waveQueue[i].beat) {
+              const item = this.waveQueue.splice(i, 1)[0];
+              const def = this.trackDefs[item.track];
+              const nb = this.makeBall(def, 0, 1, item.steps || (this.mode === 'B' ? 10 : 8));
+              this.balls.push(nb);
+              const lp = this.ballArcXY(nb, 0);
+              this.fx.burst(lp.x, lp.y, def.color, 10, 95, 120, 3.2);
+            }
+          }
+        }
+
+        // Inject extra ball cleanly on its exact disjoint phase slot (A LV 4: 4 mod 6, B LV 5: 6 mod 8)
+        if (this.pendingExtraBall && !this.extraBallAdded && !this.stage4Active) {
           const targetMod = this.mode === 'A' ? 4 : 6;
           const period = this.mode === 'A' ? 6 : 8;
           if (this.beatNum % period === targetMod) {
             this.pendingExtraBall = false;
             this.extraBallAdded = true;
-            this.balls.push({
-              def: this.extraBallDef,
-              step: 0,
-              dir: 1,
-              trail: [],
-              phantom: false,
-              mirageSign: 1
-            });
-            const launchPt = this.ballXY(this.extraBallDef, 0);
+            const nb = this.makeBall(this.extraBallDef, 0, 1, this.extraBallDef.steps);
+            this.balls.push(nb);
+            this.syncShifters();
+            const launchPt = this.ballArcXY(nb, 0);
             audio.sfxExtraBall();
             this.fx.burst(launchPt.x, launchPt.y, this.extraBallDef.color, 18, 150, 180, 4.2);
             this.fx.banner(
@@ -2335,7 +2600,8 @@
 
       update(dt) {
         this.time += dt;
-        const moveSpd = 25 + (this.level - 1) * 2.5;
+        const effLv = Math.min(this.level, 10);
+        const moveSpd = 25 + (effLv - 1) * 2.5;
         this.visualPos += (this.pos - this.visualPos) * Math.min(1, dt * moveSpd);
         this.handBounceL = Math.max(0, this.handBounceL - dt * 6);
         this.handBounceR = Math.max(0, this.handBounceR - dt * 6);
@@ -2359,10 +2625,19 @@
           }
           if (this.dropState.timer >= 1.25) {
             if (this.misses >= this.maxMisses) {
-              this.cb.onGameOver(this.score);
+              this.cb.onGameOver(this.score, this.level);
             } else {
               this.resumeAfterMiss();
             }
+          }
+          return;
+        }
+
+        if (this.stageTransition) {
+          this.stageTransition.timer -= dt;
+          if (this.stageTransition.timer <= 0) {
+            this.stageTransition = null;
+            this.initStage4Wave(this.targetDoubleTrack);
           }
           return;
         }
@@ -2372,20 +2647,22 @@
         while (this.beatTimer >= beatDur) {
           this.beatTimer -= beatDur;
           this.stepBeat();
-          if (this.dropState) return;
+          if (this.dropState || this.stageTransition) return;
         }
 
         const beatProgress = clamp(this.beatTimer / beatDur, 0, 1);
         for (const b of this.balls) {
           const visualStep = b.step + b.dir * beatProgress;
-          const pt = this.ballXY(b.def, visualStep);
+          const pt = this.ballArcXY(b, visualStep);
           b.trail.push({ x: pt.x, y: pt.y });
           if (b.trail.length > 9) b.trail.shift();
         }
       }
 
       draw(ctx) {
-        const beatProgress = this.dropState ? 0 : clamp(this.beatTimer / this.getBeatDuration(), 0, 1);
+        const beatProgress = (this.dropState || this.stageTransition)
+          ? 0
+          : clamp(this.beatTimer / this.getBeatDuration(), 0, 1);
 
         // 1. Banana HD Vintage Variety Theater Stage Backdrop
         drawBackdrop(ctx, 'ball', () => {
@@ -2419,32 +2696,51 @@
           }
         }
 
-        // Dotted arc guides + imminent catch target pulse
+        // Dotted arc guides + imminent catch target pulse (highlights shifted arcs & double-ball tracks!)
+        const drawnStaticTracks = new Set();
+        const trackCounts = this.stage4Active ? this.getTrackCounts() : null;
         for (const b of this.balls) {
-          ctx.save();
-          ctx.strokeStyle = b.phantom === 'stealth' ? '#e879f9' : (b.phantom ? '#c084fc' : b.def.color);
-          // Deep Stealth ball hides most of its arc guide in mid-air for authentic ghost-ball tension!
-          ctx.globalAlpha = b.phantom === 'stealth' ? 0.07 : (b.phantom ? 0.28 : 0.22);
-          ctx.lineWidth = 2;
-          ctx.setLineDash([4, 8]);
-          ctx.beginPath();
-          for (let k = 0; k <= 24; k++) {
-            const p = this.ballXY(b.def, (k / 24) * b.def.steps);
-            if (k === 0) ctx.moveTo(p.x, p.y);
-            else ctx.lineTo(p.x, p.y);
+          const drawGuide = b.isShifting || !drawnStaticTracks.has(b.def.name);
+          if (!b.isShifting) drawnStaticTracks.add(b.def.name);
+
+          if (drawGuide) {
+            const isDouble = trackCounts && trackCounts[b.def.name] >= 2;
+            ctx.save();
+            if (b.isShifting) {
+              ctx.strokeStyle = '#2dd4bf';
+              ctx.globalAlpha = b.phantom === 'stealth' ? 0.16 : 0.44;
+              ctx.lineWidth = 2.4;
+              ctx.setLineDash([6, 5]);
+            } else {
+              ctx.strokeStyle = b.phantom === 'stealth' ? '#e879f9' : (b.phantom ? '#c084fc' : b.def.color);
+              ctx.globalAlpha = b.phantom === 'stealth' ? 0.07 : (isDouble ? 0.34 : (b.phantom ? 0.28 : 0.22));
+              ctx.lineWidth = isDouble ? 2.6 : 2;
+              ctx.setLineDash([4, 8]);
+            }
+            ctx.beginPath();
+            for (let k = 0; k <= 24; k++) {
+              const p = this.ballArcXY(b, (k / 24) * b.steps);
+              if (k === 0) ctx.moveTo(p.x, p.y);
+              else ctx.lineTo(p.x, p.y);
+            }
+            ctx.stroke();
+            ctx.restore();
           }
-          ctx.stroke();
-          ctx.restore();
 
           const nextStep = b.step + b.dir;
-          for (const side of [0, b.def.steps]) {
-            const p = this.ballXY(b.def, side);
-            const covered = this.pos === (side === 0 ? b.def.leftPos : b.def.rightPos);
-            const imminent = !this.dropState && nextStep === side;
+          const destSide = b.dir > 0 ? b.steps : 0;
+          const sidesToShow = b.isShifting ? [destSide] : [0, b.steps];
+          for (const side of sidesToShow) {
+            const isLeftSide = side === 0;
+            const p = { x: this.cx + (isLeftSide ? -b.def.halfW : b.def.halfW), y: this.handY - 12 };
+            const covered = this.pos === (isLeftSide ? b.def.leftPos : b.def.rightPos);
+            const imminent = !this.dropState && !this.stageTransition && nextStep === side;
             ctx.save();
-            ctx.strokeStyle = imminent ? (b.phantom ? '#f0abfc' : '#ffffff') : b.def.color;
-            ctx.globalAlpha = imminent ? (0.58 + beatProgress * 0.42) : (covered ? 0.78 : 0.28);
-            ctx.lineWidth = imminent ? 3.2 : (covered ? 2.4 : 1.5);
+            ctx.strokeStyle = imminent
+              ? (b.isShifting ? '#2dd4bf' : (b.phantom ? '#f0abfc' : '#ffffff'))
+              : (b.isShifting ? '#2dd4bf' : b.def.color);
+            ctx.globalAlpha = imminent ? (0.64 + beatProgress * 0.36) : (covered ? 0.78 : 0.28);
+            ctx.lineWidth = imminent ? 3.4 : (covered ? 2.4 : 1.5);
             ctx.beginPath();
             ctx.ellipse(p.x, this.handY + 4, imminent ? 18 - beatProgress * 4 : 15, 5.5, 0, 0, Math.PI * 2);
             ctx.stroke();
@@ -2455,14 +2751,14 @@
         // HD Ink-Outlined Juggler
         this.drawJuggler(ctx, beatProgress);
 
-        // Balls, Ghost Afterimages, Mirage Decoys & LV 6+ Deep Stealth Wisps
-        if (!this.dropState) {
+        // Balls, Ghost Afterimages, Mirage Decoys, Track-Shift Halos & LV 6+ Deep Stealth Wisps
+        if (!this.dropState && !this.stageTransition) {
           for (const b of this.balls) {
             const visualStep = b.step + b.dir * beatProgress;
-            const u = clamp(visualStep / b.def.steps, 0, 1);
+            const u = clamp(visualStep / b.steps, 0, 1);
             const flightU = b.dir > 0 ? u : (1 - u);
-            const distToLand = b.dir > 0 ? (b.def.steps - visualStep) : visualStep;
-            const pt = this.ballXY(b.def, visualStep);
+            const distToLand = b.dir > 0 ? (b.steps - visualStep) : visualStep;
+            const pt = this.ballArcXY(b, visualStep);
 
             // Compute ghost visibility for Phantom Trick Balls (always rematerializes before landing!)
             let ballAlpha = 1.0;
@@ -2476,7 +2772,6 @@
               const inMidAir = distToLand > solidZone && flightU > 0.10 && flightU < 0.88;
               if (inMidAir) {
                 if (isStealth) {
-                  // Ultra-elusive "若隱若現" spectral shimmer: nearly invisible (0.04) with brief ghostly pulses!
                   const pulse = Math.pow(0.5 + 0.5 * Math.sin(this.time * 13 + b.def.halfW * 0.1), 4);
                   ballAlpha = 0.04 + 0.26 * pulse;
                 } else {
@@ -2487,11 +2782,11 @@
               }
             }
 
-            // Trails (ethereal faint wisps for Deep Stealth; lush violet afterimages for Flicker/Mirage)
+            // Trails
             for (let i = 0; i < b.trail.length; i++) {
               const tp = b.trail[i];
               const frac = (i + 1) / b.trail.length;
-              ctx.fillStyle = drawCol;
+              ctx.fillStyle = b.isShifting && !b.phantom ? '#2dd4bf' : drawCol;
               const trailScale = isStealth ? 0.24 * Math.max(0.16, ballAlpha) : (b.phantom ? 0.42 : 0.34) * Math.max(0.35, ballAlpha);
               ctx.globalAlpha = frac * trailScale;
               ctx.beginPath();
@@ -2500,7 +2795,20 @@
             }
             ctx.globalAlpha = 1;
 
-            // Faint spectral ripple ring for Deep Stealth so sharp eyes catch ghostly motion cues
+            // Track-Shift electric cyan aura ring so players clearly spot track-morphing balls!
+            if (b.isShifting && ballAlpha > 0.12) {
+              ctx.save();
+              ctx.strokeStyle = '#2dd4bf';
+              ctx.globalAlpha = Math.min(0.85, ballAlpha * 0.9);
+              ctx.lineWidth = 2.2;
+              ctx.setLineDash([5, 3]);
+              ctx.beginPath();
+              ctx.arc(pt.x, pt.y, 17.5 + Math.sin(this.time * 18) * 1.5, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+
+            // Faint spectral ripple ring for Deep Stealth
             if (isStealth && distToLand > 1.35 && flightU > 0.12 && flightU < 0.86) {
               const ringPulse = (this.time * 2.8 + b.def.halfW * 0.01) % 1;
               ctx.save();
@@ -2517,10 +2825,8 @@
             // Optional Mirage Decoy splitting off near apex (LV 4+, symmetric L↔R & dissolves before final 1.5 beats!)
             if (b.phantom === 'mirage' && distToLand > 1.5 && flightU > 0.18 && flightU < 0.74) {
               const mirageEnv = Math.sin(((flightU - 0.18) / 0.56) * Math.PI);
-              const fakeHalfW = clamp(b.def.halfW + b.mirageSign * 38 * mirageEnv, 48, 200);
-              const fakeH = b.def.height + b.mirageSign * 22 * mirageEnv;
-              const fx = this.cx + lerp(-fakeHalfW, fakeHalfW, u);
-              const fy = this.handY - 12 - 4 * fakeH * u * (1 - u);
+              const fx = pt.x + b.mirageSign * 34 * mirageEnv;
+              const fy = pt.y - b.mirageSign * 18 * mirageEnv;
               ctx.save();
               ctx.globalAlpha = 0.52 * mirageEnv;
               ctx.strokeStyle = '#67e8f9';
@@ -2536,7 +2842,7 @@
 
             this.drawGlossyBall(ctx, pt.x, pt.y, 13.5, drawCol, drawGlow, ballAlpha, !!b.phantom);
           }
-        } else {
+        } else if (this.dropState) {
           this.drawGlossyBall(ctx, this.dropState.x, this.dropState.y, 13.5, this.dropState.color, '#ffffff', 1, false);
         }
       }
@@ -2823,7 +3129,6 @@
 
       addScore(pts, x, y, text) {
         this.score += pts;
-        this.cb.onScore(this.score);
         this.fx.popup(x, y, text || `+${pts}`, pts >= 3 ? '#7ef7b4' : '#ffe066', pts >= 3 ? 1.25 : 1.0);
 
         const newLevel = clamp(1 + Math.floor(this.score / 24), 1, 10);
@@ -2832,6 +3137,7 @@
           audio.sfxLevelUp();
           this.fx.banner(`LV ${this.level} · SPEED UP!`, '#c084fc');
         }
+        this.cb.onScore(this.score, this.level);
 
         if (!this.cleared200 && this.score >= 200) {
           this.cleared200 = true;
@@ -3005,7 +3311,7 @@
             this.caughtStart = null;
             this.captureTimer = 0;
             if (this.misses >= this.maxMisses) {
-              this.cb.onGameOver(this.score);
+              this.cb.onGameOver(this.score, this.level);
             } else {
               this.pos = 0;
               this.visualPos = 0;
@@ -3855,7 +4161,6 @@
 
       addScore(pts, x, y) {
         this.score += pts;
-        this.cb.onScore(this.score);
         this.fx.popup(x, y, `+${pts}`, '#ffe066', 1.05);
 
         const newLevel = clamp(1 + Math.floor(this.score / 20), 1, 10);
@@ -3864,6 +4169,7 @@
           audio.sfxLevelUp();
           this.fx.banner(`LV ${this.level} · SPEED UP!`, '#fde047');
         }
+        this.cb.onScore(this.score, this.level);
 
         if (!this.cleared200 && this.score >= 200) {
           this.cleared200 = true;
@@ -4049,7 +4355,7 @@
             this.biteTimer = 0;
             this.chompPlayed = false;
             if (this.misses >= this.maxMisses) {
-              this.cb.onGameOver(this.score);
+              this.cb.onGameOver(this.score, this.level);
             } else {
               this.beatTimer = 0;
               this.nextSpawnBeat = this.beatNum + 1;
@@ -4604,6 +4910,7 @@
     const zoneRight = document.getElementById('zoneRight');
 
     const highScores = loadHighScores();
+    const bestRecords = loadBestRecords(highScores);
     const fx = new FxSystem();
 
     const app = {
@@ -4613,6 +4920,8 @@
       game: null,
       readyTimer: 0,
       lastScore: 0,
+      lastLevel: 1,
+      prevBestRecord: { score: 0, level: 0 },
       isNewRecord: false,
       menuTime: 0,
       // Card rects for tap-to-play on canvas menu
@@ -4623,6 +4932,18 @@
         { x: 328, y: 224, w: 288, h: 124 }
       ]
     };
+
+    function updateBestRecord(id, mode, score, level) {
+      const rec = bestRecords[id][mode];
+      const lv = Math.max(1, Number(level) || 1);
+      if (score > rec.score || (score === rec.score && score > 0 && lv > rec.level)) {
+        rec.score = score;
+        rec.level = lv;
+        highScores[id][mode] = score;
+        saveHighScores(highScores);
+        saveBestRecords(bestRecords);
+      }
+    }
 
     function resizeCanvas() {
       const rect = canvas.getBoundingClientRect();
@@ -4661,15 +4982,17 @@
 
     function createGameInstance(id, mode) {
       const callbacks = {
-        onScore: (score) => {
-          if (score > highScores[id][mode]) {
-            highScores[id][mode] = score;
-            saveHighScores(highScores);
-          }
+        onScore: (score, level) => {
+          const lv = level ?? (app.game ? app.game.level : 1);
+          updateBestRecord(id, mode, score, lv);
         },
-        onGameOver: (score) => {
+        onGameOver: (score, level) => {
+          const lv = Math.max(1, Number(level ?? (app.game ? app.game.level : 1)) || 1);
+          updateBestRecord(id, mode, score, lv);
+          const prev = app.prevBestRecord || { score: 0, level: 0 };
           app.lastScore = score;
-          app.isNewRecord = score > 0 && score >= highScores[id][mode];
+          app.lastLevel = lv;
+          app.isNewRecord = score > 0 && (score > prev.score || (score === prev.score && lv > prev.level));
           app.screen = 'gameover';
           audio.setTrack(null);
           audio.sfxGameOver();
@@ -4687,9 +5010,11 @@
       app.mode = mode;
       fx.clear();
       const meta = GAMES[app.selectedIdx];
+      app.prevBestRecord = { ...bestRecords[meta.id][app.mode] };
       app.game = createGameInstance(meta.id, app.mode);
       app.screen = 'ready';
       app.readyTimer = 0.78;
+      app.lastLevel = 1;
       app.isNewRecord = false;
       audio.sfxStart();
       audio.setTrack(meta.id, 1.0);
@@ -4784,7 +5109,8 @@
     }
 
     function getInputTiming() {
-      const lv = (app.screen === 'playing' && app.game && app.game.level) ? app.game.level : 1;
+      const rawLv = (app.screen === 'playing' && app.game && app.game.level) ? app.game.level : 1;
+      const lv = Math.min(rawLv, 10);
       return {
         delay: Math.max(0.135, 0.225 - (lv - 1) * 0.011),
         interval: Math.max(0.072, 0.125 - (lv - 1) * 0.0065)
@@ -4964,12 +5290,12 @@
         }
       } else if (app.screen === 'gameover') {
         // Tap buttons on Game Over overlay
-        if (y >= 260 && y <= 310) {
-          if (x >= 165 && x <= 310) {
+        if (y >= 266 && y <= 322) {
+          if (x >= 164 && x <= 312) {
             launchGame(app.selectedIdx, app.mode);
             return;
           }
-          if (x >= 330 && x <= 475) {
+          if (x >= 328 && x <= 476) {
             goToMenu();
             return;
           }
@@ -5271,17 +5597,20 @@
       ctx.textAlign = 'center';
       ctx.fillText(`MODE ${app.mode}`, 120, 21);
 
-      // Live Speed Level Badge (LV 1..10)
+      // Live Speed Level Badge (LV 1..10, EX glow for LV 11+)
       const lv = game.level || 1;
-      ctx.fillStyle = lv >= 6 ? 'rgba(251, 146, 60, 0.28)' : 'rgba(253, 224, 71, 0.2)';
-      ctx.strokeStyle = lv >= 6 ? '#fb923c' : '#fde047';
+      const isExLv = lv >= 11;
+      ctx.fillStyle = isExLv
+        ? 'rgba(217, 70, 239, 0.30)'
+        : (lv >= 6 ? 'rgba(251, 146, 60, 0.28)' : 'rgba(253, 224, 71, 0.2)');
+      ctx.strokeStyle = isExLv ? '#e879f9' : (lv >= 6 ? '#fb923c' : '#fde047');
       ctx.lineWidth = 1.4;
-      roundRectPath(ctx, 152, 10, 42, 21, 6);
+      roundRectPath(ctx, 152, 10, 44, 21, 6);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = lv >= 6 ? '#fdba74' : '#fef08a';
+      ctx.fillStyle = isExLv ? '#f5d0fe' : (lv >= 6 ? '#fdba74' : '#fef08a');
       ctx.font = '900 10.5px ui-monospace, SFMono-Regular, monospace';
-      ctx.fillText(`LV${lv}`, 173, 21);
+      ctx.fillText(`LV${lv}`, 174, 21);
 
       // Center: Miss Indicators
       ctx.textAlign = 'left';
@@ -5319,20 +5648,28 @@
         ctx.fillText(`金袋 x${game.carrying} 返船!`, 357, 21);
       }
 
-      // Ball active ball count pill (A: 2->3球, B: 3->4球)
+      // Ball active ball count & LV 11+ EX mode pill (3球·1變 / 4球·外x2 / 5球·中外x2)
       if (game.id === 'ball' && game.balls) {
-        const nBalls = game.balls.length;
-        const upgraded = game.extraBallAdded;
-        ctx.fillStyle = upgraded ? 'rgba(74, 222, 128, 0.24)' : 'rgba(56, 189, 248, 0.22)';
-        ctx.strokeStyle = upgraded ? '#4ade80' : '#38bdf8';
+        const label = game.getHudBallLabel ? game.getHudBallLabel() : `${game.balls.length}球`;
+        const isExPill = label.length > 2;
+        const pillW = label.length >= 6 ? 90 : (isExPill ? 78 : 46);
+        const upgraded = game.extraBallAdded || game.stage4Active;
+        ctx.fillStyle = game.stage4Active
+          ? 'rgba(232, 121, 249, 0.24)'
+          : (isExPill ? 'rgba(45, 212, 191, 0.24)' : (upgraded ? 'rgba(74, 222, 128, 0.24)' : 'rgba(56, 189, 248, 0.22)'));
+        ctx.strokeStyle = game.stage4Active
+          ? '#e879f9'
+          : (isExPill ? '#2dd4bf' : (upgraded ? '#4ade80' : '#38bdf8'));
         ctx.lineWidth = 1.4;
-        roundRectPath(ctx, 314, 10, 46, 21, 6);
+        roundRectPath(ctx, 314, 10, pillW, 21, 6);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = upgraded ? '#bbf7d0' : '#bae6fd';
-        ctx.font = '900 10.5px -apple-system, sans-serif';
+        ctx.fillStyle = game.stage4Active
+          ? '#f5d0fe'
+          : (isExPill ? '#99f6e4' : (upgraded ? '#bbf7d0' : '#bae6fd'));
+        ctx.font = '900 10.5px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`${nBalls}球`, 337, 21);
+        ctx.fillText(label, 314 + pillW / 2, 21);
       }
 
       // Right: High Score & Current Score
@@ -5382,51 +5719,105 @@
         ctx.restore();
       } else if (app.screen === 'gameover') {
         const meta = GAMES[app.selectedIdx];
-        const best = highScores[meta.id][app.mode];
+        const rec = bestRecords[meta.id][app.mode] || { score: highScores[meta.id][app.mode] || 0, level: 0 };
+        const runLv = Math.max(1, app.lastLevel || 1);
+        const isExRun = runLv >= 11;
+
         ctx.save();
-        ctx.fillStyle = 'rgba(10, 14, 24, 0.74)';
+        ctx.fillStyle = 'rgba(10, 14, 24, 0.78)';
         ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
-        // Modal Card
-        ctx.fillStyle = '#181e30';
-        ctx.strokeStyle = 'rgba(255, 224, 102, 0.45)';
+        // Modal Card (clean balanced layout for Score + Level + NO.1 Record)
+        ctx.fillStyle = '#151c2e';
+        ctx.strokeStyle = app.isNewRecord ? 'rgba(126, 247, 180, 0.65)' : 'rgba(255, 224, 102, 0.48)';
         ctx.lineWidth = 2.5;
-        roundRectPath(ctx, 130, 84, 380, 248, 18);
+        roundRectPath(ctx, 114, 56, 412, 286, 18);
         ctx.fill();
         ctx.stroke();
 
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = '#fb7185';
-        ctx.font = '900 32px -apple-system, sans-serif';
-        ctx.fillText('GAME OVER', LOGICAL_W / 2, 128);
+        ctx.font = '900 28px -apple-system, sans-serif';
+        ctx.fillText('GAME OVER', LOGICAL_W / 2, 88);
 
         ctx.fillStyle = '#cbd5e1';
-        ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
-        ctx.fillText(`${meta.name} (${meta.en}) · GAME ${app.mode}`, LOGICAL_W / 2, 160);
+        ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
+        ctx.fillText(`${meta.name} (${meta.en}) · GAME ${app.mode}`, LOGICAL_W / 2, 114);
 
+        // Side-by-side Stat Cards: This Run Score + Reached Level
+        // Left box: Score
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.24)';
+        ctx.lineWidth = 1.4;
+        roundRectPath(ctx, 138, 134, 176, 62, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '700 11px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
+        ctx.fillText('本局分數', 226, 151);
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 38px ui-monospace, SFMono-Regular, monospace';
-        ctx.fillText(`${app.lastScore}`, LOGICAL_W / 2, 204);
+        ctx.font = '900 28px ui-monospace, SFMono-Regular, monospace';
+        ctx.fillText(`${app.lastScore}`, 226, 176);
 
-        ctx.fillStyle = app.isNewRecord ? '#7ef7b4' : '#fde047';
-        ctx.font = '800 14px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
-        ctx.fillText(app.isNewRecord ? `★ 新紀錄！最高分 ${best}` : `最高紀錄 HI: ${best}`, LOGICAL_W / 2, 238);
+        // Right box: Reached Level
+        ctx.fillStyle = isExRun ? 'rgba(217, 70, 239, 0.16)' : 'rgba(253, 224, 71, 0.10)';
+        ctx.strokeStyle = isExRun ? 'rgba(232, 121, 249, 0.55)' : 'rgba(253, 224, 71, 0.42)';
+        roundRectPath(ctx, 326, 134, 176, 62, 12);
+        ctx.fill();
+        ctx.stroke();
 
-        // Restart button
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '700 11px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
+        ctx.fillText('到達等級', 414, 151);
+        ctx.fillStyle = isExRun ? '#f0abfc' : '#fde047';
+        ctx.font = '900 28px ui-monospace, SFMono-Regular, monospace';
+        ctx.fillText(`LV ${runLv}`, 414, 176);
+
+        // #1 Record Banner (Score + Level!)
+        ctx.fillStyle = app.isNewRecord ? 'rgba(16, 185, 129, 0.18)' : 'rgba(250, 204, 21, 0.13)';
+        ctx.strokeStyle = app.isNewRecord ? '#34d399' : 'rgba(250, 204, 21, 0.55)';
+        ctx.lineWidth = 1.6;
+        roundRectPath(ctx, 138, 208, 364, 44, 11);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp vector NO.1 badge chip on left of banner
+        ctx.fillStyle = app.isNewRecord ? '#34d399' : '#fbbf24';
+        roundRectPath(ctx, 150, 218, 52, 24, 7);
+        ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 11px ui-monospace, SFMono-Regular, monospace';
+        ctx.fillText(app.isNewRecord ? 'NEW #1' : 'NO.1', 176, 230.5);
+
+        // #1 Record text (Score + Level)
+        ctx.textAlign = 'left';
+        ctx.fillStyle = app.isNewRecord ? '#a7f3d0' : '#fef08a';
+        ctx.font = '800 13.5px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
+        if (rec.score > 0) {
+          const recLvStr = rec.level > 0 ? ` · LV ${rec.level}` : '';
+          const prefix = app.isNewRecord ? '★ 新冠軍紀錄！ ' : '第 1 名紀錄：';
+          ctx.fillText(`${prefix}${rec.score} 分${recLvStr}`, 212, 230.5);
+        } else {
+          ctx.fillText('第 1 名紀錄：暫無紀錄', 212, 230.5);
+        }
+
+        // Restart button (aligned with handleCanvasPoint y: 266..322)
+        ctx.textAlign = 'center';
         ctx.fillStyle = '#ef4444';
-        roundRectPath(ctx, 168, 264, 140, 42, 10);
+        roundRectPath(ctx, 168, 272, 140, 42, 10);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
         ctx.font = '900 15px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
-        ctx.fillText('再玩一次 ↻', 238, 285);
+        ctx.fillText('再玩一次 ↻', 238, 293);
 
         // Menu button
         ctx.fillStyle = '#334155';
-        roundRectPath(ctx, 332, 264, 140, 42, 10);
+        roundRectPath(ctx, 332, 272, 140, 42, 10);
         ctx.fill();
         ctx.fillStyle = '#f8fafc';
-        ctx.fillText('返回選單 ☰', 402, 285);
+        ctx.fillText('返回選單 ☰', 402, 293);
 
         ctx.restore();
       }
@@ -5512,6 +5903,8 @@
     window.__GW_DEBUG__ = {
       app,
       audio,
+      highScores,
+      bestRecords,
       inputState,
       getInputTiming,
       launchGame,
