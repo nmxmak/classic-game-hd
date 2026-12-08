@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#121318" />
   <title>Classic Game HD 經典四合一掌機</title>
   <meta name="description" content="高清復古重現 Classic Game 經典四合一：沖天大火災、接波、八爪魚、跳降傘，60fps 全彩高清畫面、專屬晶片配樂及 iOS 多點觸控優化。" />
   <style>
@@ -161,11 +163,14 @@
     }
 
     .gw-speaker-desktop {
-      margin: 22px 0 6px;
+      margin: 14px 0 4px;
       flex-shrink: 0;
     }
 
     .gw-brand-block {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       text-align: center;
       width: 100%;
     }
@@ -198,6 +203,120 @@
       font-weight: 700;
       letter-spacing: 0.09em;
       color: rgba(56, 36, 20, 0.72);
+    }
+
+    /* Hardware metallic one-tap Fullscreen pill (Top-Left Wing in Landscape/Desktop, Top-Right Header in Portrait) */
+    .gw-fs-btn {
+      margin-top: 10px;
+      width: 96px;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 999px;
+      border: none;
+      cursor: pointer;
+      touch-action: manipulation;
+      background: linear-gradient(180deg, var(--gw-silver-hi) 0%, var(--gw-silver-mid) 58%, var(--gw-silver-lo) 100%);
+      box-shadow:
+        0 3px 0 #4d3a1f,
+        0 4px 8px rgba(0, 0, 0, 0.34),
+        inset 0 1px 1px #ffffff;
+      color: #211d18;
+      font-size: 10.5px;
+      font-weight: 900;
+      letter-spacing: 0.05em;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      flex-shrink: 0;
+      transition: transform 0.05s ease, box-shadow 0.05s ease, background 0.15s ease;
+    }
+
+    .gw-fs-btn:active {
+      transform: translateY(2px);
+      box-shadow:
+        0 1px 0 #4d3a1f,
+        0 2px 3px rgba(0, 0, 0, 0.32),
+        inset 0 2px 4px rgba(0, 0, 0, 0.2);
+    }
+
+    .gw-fs-btn.is-fs {
+      background: linear-gradient(180deg, #ffe391 0%, #e6b03e 60%, #b57b17 100%);
+      color: #2f1a04;
+    }
+
+    .gw-fs-ico {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+    }
+
+    .gw-fs-btn .ico-exit {
+      display: none;
+    }
+
+    .gw-fs-btn.is-fs .ico-enter {
+      display: none;
+    }
+
+    .gw-fs-btn.is-fs .ico-exit {
+      display: block;
+    }
+
+    /* Cinema Fill Mode (expands console edge-to-edge in both Native Fullscreen & iframe/iOS fallback!) */
+    body.gw-fill-mode .gw-stage {
+      padding:
+        env(safe-area-inset-top)
+        env(safe-area-inset-right)
+        env(safe-area-inset-bottom)
+        env(safe-area-inset-left);
+      background: #0d1017;
+    }
+
+    body.gw-fill-mode .gw-console {
+      width: 100% !important;
+      height: 100% !important;
+      max-width: none !important;
+      max-height: none !important;
+      aspect-ratio: auto !important;
+      border-radius: 0 !important;
+      padding: 3px !important;
+      box-shadow: none !important;
+    }
+
+    body.gw-fill-mode .gw-faceplate {
+      border-radius: 8px !important;
+    }
+
+    /* Subtle floating fullscreen hint toast */
+    .gw-toast {
+      position: fixed;
+      left: 50%;
+      bottom: max(14px, env(safe-area-inset-bottom));
+      transform: translate(-50%, 10px);
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.90);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fef3c7;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      max-width: calc(100vw - 24px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 999;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .gw-toast.is-show {
+      opacity: 1;
+      transform: translate(-50%, 0);
     }
 
     /* ========= Center HD Screen Bezel ========= */
@@ -516,6 +635,14 @@
       .gw-bezel { padding: 6px 7px 7px; border-radius: 12px; gap: 4px; height: 100%; }
       .gw-bezel-top { font-size: 9px; }
 
+      /* Top-left wing Fullscreen pill matching right-wing system pill proportions */
+      .gw-fs-btn {
+        margin-top: 8px;
+        width: 94px;
+        height: 29px;
+        font-size: 10px;
+      }
+
       /* Larger, better-spaced top-right 6 system pills for easy thumb tapping */
       .gw-sys-grid { gap: 9px 9px; }
       .gw-pill { height: 29px; font-size: 10px; padding: 0 5px; }
@@ -582,11 +709,20 @@
       .gw-brand-block {
         grid-area: header;
         display: flex;
+        flex-direction: row;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        padding: 0 4px;
+        padding: 0 18px 0 10px;
         text-align: left;
+      }
+
+      .gw-fs-btn {
+        margin-top: 0;
+        width: auto;
+        height: 31px;
+        padding: 0 13px;
+        font-size: 11px;
       }
 
       .gw-brand-left-meta {
@@ -696,6 +832,21 @@
               <h1 class="gw-brand-title">CLASSIC GAME</h1>
               <div class="gw-brand-sub">經典四合一 · 60FPS</div>
             </div>
+            <button
+              type="button"
+              class="gw-fs-btn"
+              id="btnFullscreen"
+              aria-label="切換全屏"
+              title="一鍵全屏 / 滿屏模式"
+            >
+              <svg class="gw-fs-ico ico-enter" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>
+              </svg>
+              <svg class="gw-fs-ico ico-exit" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 2.5V6H2.5M10 2.5V6h3.5M13.5 10H10v3.5M2.5 10H6v3.5"/>
+              </svg>
+              <span id="fsBtnText">全屏</span>
+            </button>
           </div>
 
           <div class="gw-speaker gw-speaker-desktop" aria-hidden="true">
@@ -807,6 +958,7 @@
         </div>
       </div>
     </section>
+    <div class="gw-toast" id="gwToast" role="status" aria-live="polite"></div>
   </main>
 
   <script>
@@ -2922,159 +3074,517 @@
         const leftHandY = this.handY + this.handBounceL * 9;
         const rightHandY = this.handY + this.handBounceR * 9;
 
+        const maxBounce = Math.max(this.handBounceL, this.handBounceR);
+        const catchJoy = !this.dropState && maxBounce > 0.24;
+        const isEx = this.level >= 11;
+        const bodyBob = this.dropState
+          ? Math.sin(this.time * 38) * 1.8
+          : Math.sin(this.time * 4.2) * 1.4 + maxBounce * 2.6;
+
         let lookX = this.cx;
         let lookY = 140;
         let maxY = -999;
         for (const b of this.balls) {
-          const p = this.ballXY(b.def, b.step + b.dir * beatProgress);
+          const p = this.ballArcXY(b, b.step + b.dir * beatProgress);
           if (p.y > maxY) { maxY = p.y; lookX = p.x; lookY = p.y; }
         }
         if (this.dropState) { lookX = this.dropState.x; lookY = this.dropState.y; }
 
         ctx.save();
-        // Ground contact shadow on painted wooden stage
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+
+        // 1. Ground contact shadow on painted wooden stage
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
         ctx.beginPath();
-        ctx.ellipse(this.cx, 353, 38, 7, 0, 0, Math.PI * 2);
+        ctx.ellipse(this.cx, 353, 45, 7.5, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Legs & Crimson Stage Shoes
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 11;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(this.cx - 12, 304); ctx.lineTo(this.cx - 18, 346);
-        ctx.moveTo(this.cx + 12, 304); ctx.lineTo(this.cx + 18, 346);
-        ctx.stroke();
+        // 2. Shock-Absorber Hydraulic Legs & Magnetic Stage Boots
+        for (const side of [-1, 1]) {
+          const hipX = this.cx + side * 14;
+          const hipY = 304 + bodyBob * 0.7;
+          const footX = this.cx + side * 19;
+          const footY = 344;
 
-        ctx.fillStyle = '#e63946';
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 2.2;
-        roundRectPath(ctx, this.cx - 31, 340, 23, 11, 5);
-        ctx.fill(); ctx.stroke();
-        roundRectPath(ctx, this.cx + 8, 340, 23, 11, 5);
-        ctx.fill(); ctx.stroke();
-
-        // Articulated Sleeves with crisp dark outline
-        const drawArm = (sx, sy, ex, ey, hx, hy) => {
+          // Outer dark casing + chrome shock piston
           ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
           ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 15;
+          ctx.lineWidth = 11.5;
           ctx.beginPath();
-          ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy);
+          ctx.moveTo(hipX, hipY); ctx.lineTo(footX, footY);
           ctx.stroke();
-          ctx.strokeStyle = '#f8fafc';
-          ctx.lineWidth = 10.5;
+          ctx.strokeStyle = '#64748b';
+          ctx.lineWidth = 7.2;
           ctx.stroke();
-        };
-        drawArm(this.cx - 18, 250, lerp(this.cx - 22, leftHandX, 0.52), 296, leftHandX, leftHandY);
-        drawArm(this.cx + 18, 250, lerp(this.cx + 22, rightHandX, 0.52), 296, rightHandX, rightHandY);
+          // Shiny hydraulic inner rod highlight
+          ctx.strokeStyle = '#e2e8f0';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.moveTo(hipX - 1.5, hipY + 3); ctx.lineTo(footX - 1.5, footY - 4);
+          ctx.stroke();
 
-        // Cupped Juggler Palms with golden rim highlight
-        for (const [hx, hy] of [[leftHandX, leftHandY], [rightHandX, rightHandY]]) {
-          ctx.fillStyle = '#ffe5b4';
+          // Knee servo collar ring
+          const kx = lerp(hipX, footX, 0.46);
+          const ky = lerp(hipY, footY, 0.46);
+          ctx.fillStyle = '#fbbf24';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(kx, ky, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Heavy Crimson & Gunmetal Robot Boot + Glowing Stabilizer Sole
+          const bx = side < 0 ? this.cx - 34 : this.cx + 8;
+          const bootGrad = ctx.createLinearGradient(bx, 338, bx, 352);
+          bootGrad.addColorStop(0, '#f87171');
+          bootGrad.addColorStop(0.55, '#dc2626');
+          bootGrad.addColorStop(1, '#7f1d1d');
+          ctx.fillStyle = bootGrad;
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.2;
+          roundRectPath(ctx, bx, 338, 26, 13, 5.5);
+          ctx.fill();
+          ctx.stroke();
+          // Cyan magnetic stabilizer pad on sole
+          ctx.fillStyle = this.dropState ? '#ef4444' : (isEx ? '#e879f9' : '#38bdf8');
+          ctx.fillRect(bx + 4, 348.5, 18, 2.5);
+        }
+
+        // 3. Telescopic Multi-Segment Mechanical Arms + Magnetic Catcher Palms
+        const drawRobotArm = (side, hx, hy, bounce) => {
+          const sx = this.cx + side * 26;
+          const sy = 252 + bodyBob;
+          const wy = hy + 11;
+          const reach = Math.abs(hx - sx);
+          const ex = lerp(sx, hx, 0.40);
+          const ey = 294 + Math.min(8, reach * 0.038) + bodyBob * 0.45;
+
+          // 3A. Upper Hydraulic Strut (shoulder -> elbow)
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 13.5;
+          ctx.beginPath();
+          ctx.moveTo(sx, sy); ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 8.8;
+          ctx.stroke();
+          // Inner chrome hydraulic shaft
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.moveTo(lerp(sx, ex, 0.18), lerp(sy, ey, 0.18));
+          ctx.lineTo(lerp(sx, ex, 0.88), lerp(sy, ey, 0.88));
+          ctx.stroke();
+
+          // 3B. Telescopic Accordion Forearm (elbow -> catcher wrist)
+          const fdx = hx - ex;
+          const fdy = wy - ey;
+          const flen = Math.hypot(fdx, fdy) || 1;
+          const ux = fdx / flen;
+          const uy = fdy / flen;
+          const nx = -uy;
+          const ny = ux;
+
+          // Central telescopic chrome guide rod
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 9.2;
+          ctx.beginPath();
+          ctx.moveTo(ex, ey); ctx.lineTo(hx, wy);
+          ctx.stroke();
+          ctx.strokeStyle = '#94a3b8';
+          ctx.lineWidth = 5.2;
+          ctx.stroke();
+          ctx.strokeStyle = '#f1f5f9';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+
+          // Evenly spaced metallic accordion rings (compress when tucked, expand smoothly when reaching wide!)
+          const ringCount = clamp(Math.round(flen / 13.5), 4, 10);
+          for (let i = 1; i < ringCount; i++) {
+            const t = i / ringCount;
+            const rx = ex + fdx * t;
+            const ry = ey + fdy * t;
+            const halfR = 5.4;
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 5.6;
+            ctx.beginPath();
+            ctx.moveTo(rx - nx * halfR, ry - ny * halfR);
+            ctx.lineTo(rx + nx * halfR, ry + ny * halfR);
+            ctx.stroke();
+            ctx.strokeStyle = (i % 2 === 0) ? '#e2e8f0' : '#94a3b8';
+            ctx.lineWidth = 2.8;
+            ctx.stroke();
+          }
+
+          // 3C. Elbow Servo Rotary Joint
+          ctx.fillStyle = '#334155';
           ctx.strokeStyle = '#0f172a';
           ctx.lineWidth = 2.2;
           ctx.beginPath();
-          ctx.arc(hx, hy, 11.5, 0, Math.PI);
+          ctx.arc(ex, ey, 7.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(ex, ey, 4.0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(ex, ey, 1.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 3D. Glowing Magnetic Catcher Palm Cradle (aligned exactly at (hx, hy)!)
+          ctx.save();
+          ctx.translate(hx, hy);
+
+          // Catch shockwave halo when a ball bounces off!
+          if (bounce > 0.12) {
+            ctx.strokeStyle = `rgba(253, 224, 71, ${(bounce * 0.85).toFixed(2)})`;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.ellipse(0, -1, 16 + (1 - bounce) * 10, 5.5 + (1 - bounce) * 3, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+
+          // Wrist connector cuff
+          ctx.fillStyle = '#475569';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.9;
+          roundRectPath(ctx, -6, 9, 12, 6, 2.5);
+          ctx.fill();
+          ctx.stroke();
+
+          // Outer sculpted crimson-chrome magnetic cradle cup
+          const cupGrad = ctx.createLinearGradient(-15, -2, 15, 13);
+          cupGrad.addColorStop(0, '#f87171');
+          cupGrad.addColorStop(0.5, '#dc2626');
+          cupGrad.addColorStop(1, '#991b1b');
+          ctx.fillStyle = cupGrad;
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 14.5, 0.05 * Math.PI, 0.95 * Math.PI);
+          ctx.lineTo(-14.5, -2.5);
+          ctx.lineTo(-10.5, -2.5);
+          ctx.arc(0, 0, 10.2, 0.92 * Math.PI, 0.08 * Math.PI, true);
+          ctx.lineTo(10.5, -2.5);
+          ctx.lineTo(14.5, -2.5);
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
+
+          // Luminous inner magnetic cushion pad (cyan normally, radiant gold on catch bounce!)
+          const padCol = bounce > 0.18
+            ? '#fef08a'
+            : (this.dropState ? '#fb7185' : (isEx ? '#f0abfc' : '#38bdf8'));
+          ctx.fillStyle = padCol;
+          ctx.beginPath();
+          ctx.ellipse(0, 2.5, 9.6, 4.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Twin golden emitter prongs on rim tips
+          ctx.fillStyle = '#fde047';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          ctx.arc(-12.5, -2.5, 2.5, 0, Math.PI * 2);
+          ctx.arc(12.5, -2.5, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.restore();
+        };
+
+        drawRobotArm(-1, leftHandX, leftHandY, this.handBounceL);
+        drawRobotArm(1, rightHandX, rightHandY, this.handBounceR);
+
+        // 4. Shoulder Servo Pods (drawn overlapping torso edge cleanly)
+        for (const side of [-1, 1]) {
+          const sx = this.cx + side * 27;
+          const sy = 251 + bodyBob;
+          const sg = ctx.createRadialGradient(sx - 2, sy - 3, 1.5, sx, sy, 10.5);
+          sg.addColorStop(0, '#fca5a5');
+          sg.addColorStop(0.55, '#dc2626');
+          sg.addColorStop(1, '#7f1d1d');
+          ctx.fillStyle = sg;
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+          ctx.fill();
         }
 
-        // Tuxedo Vest Body
-        const torsoGrad = ctx.createLinearGradient(this.cx - 24, 236, this.cx + 24, 310);
-        torsoGrad.addColorStop(0, '#3b4a62');
-        torsoGrad.addColorStop(1, '#172033');
+        // 5. Armored Retro-Console Chassis Torso + Live Chest Combo Meter
+        const ty = 234 + bodyBob;
+        const torsoGrad = ctx.createLinearGradient(this.cx - 28, ty, this.cx + 28, ty + 72);
+        torsoGrad.addColorStop(0, '#f8fafc');
+        torsoGrad.addColorStop(0.42, '#cbd5e1');
+        torsoGrad.addColorStop(1, '#64748b');
         ctx.fillStyle = torsoGrad;
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 2.4;
-        roundRectPath(ctx, this.cx - 24, 236, 48, 72, 14);
+        roundRectPath(ctx, this.cx - 27, ty, 54, 72, 13);
         ctx.fill();
         ctx.stroke();
-        // Crisp white shirt V & gold buttons
-        ctx.fillStyle = '#f8fafc';
-        ctx.beginPath();
-        ctx.moveTo(this.cx - 9, 238); ctx.lineTo(this.cx + 9, 238); ctx.lineTo(this.cx, 260); ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#fbbf24';
-        ctx.beginPath();
-        ctx.arc(this.cx, 272, 2.5, 0, Math.PI * 2);
-        ctx.arc(this.cx, 286, 2.5, 0, Math.PI * 2);
-        ctx.fill();
 
-        // Bowtie
-        ctx.fillStyle = '#ef4444';
+        // Crimson chest yoke & antique gold trim strip
+        ctx.fillStyle = '#dc2626';
         ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(this.cx, 246); ctx.lineTo(this.cx - 11, 240); ctx.lineTo(this.cx - 11, 252); ctx.closePath();
-        ctx.moveTo(this.cx, 246); ctx.lineTo(this.cx + 11, 240); ctx.lineTo(this.cx + 11, 252); ctx.closePath();
-        ctx.fill(); ctx.stroke();
+        ctx.lineWidth = 1.8;
+        roundRectPath(ctx, this.cx - 24, ty + 3, 48, 13, 6);
+        ctx.fill();
+        ctx.stroke();
         ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(this.cx - 19, ty + 66, 38, 4);
+
+        // Recessed Dark Chest Telemetry Screen (Combo Equalizer Bars + Core Glow)
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = '#475569';
+        ctx.lineWidth = 1.8;
+        roundRectPath(ctx, this.cx - 18, ty + 21, 36, 34, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        // 5 Live LED Combo / Energy Bars
+        const activeBars = this.dropState
+          ? 5
+          : Math.min(5, Math.max(1, Math.ceil((this.combo % 15 || (this.combo > 0 ? 15 : 1)) / 3)));
+        for (let i = 0; i < 5; i++) {
+          const bx = this.cx - 13.5 + i * 5.8;
+          const barH = 5 + i * 2.2;
+          const by = ty + 42 - barH;
+          const lit = i < activeBars;
+          if (this.dropState) {
+            ctx.fillStyle = (Math.floor(this.time * 12) % 2 === 0) ? '#ef4444' : '#450a0a';
+          } else if (lit) {
+            ctx.fillStyle = isEx
+              ? (i >= 3 ? '#e879f9' : '#38bdf8')
+              : (i === 4 ? '#facc15' : (i >= 2 ? '#4ade80' : '#38bdf8'));
+          } else {
+            ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
+          }
+          roundRectPath(ctx, bx, by, 4.2, barH, 1.5);
+          ctx.fill();
+        }
+        // Mini glowing power core indicator below equalizer
+        const coreCol = this.dropState ? '#ef4444' : (catchJoy ? '#fde047' : (isEx ? '#e879f9' : '#38bdf8'));
+        ctx.fillStyle = coreCol;
         ctx.beginPath();
-        ctx.arc(this.cx, 246, 3.2, 0, Math.PI * 2);
+        ctx.ellipse(this.cx, ty + 48.5, 9, 2.6, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Head
+        // 4 Metallic Corner Rivets on Torso
+        ctx.fillStyle = '#475569';
+        for (const [rx, ry] of [[-21, 21], [21, 21], [-21, 61], [21, 61]]) {
+          ctx.beginPath();
+          ctx.arc(this.cx + rx, ty + ry, 1.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 6. Ribbed Metallic Neck Collar
         const headX = this.cx + shift * 0.13;
-        const headY = 204;
-        const hg = ctx.createRadialGradient(headX - 6, headY - 8, 4, headX, headY, 28);
-        hg.addColorStop(0, '#fff0dc');
-        hg.addColorStop(1, '#f3c59b');
-        ctx.fillStyle = hg;
+        const headY = 199 + bodyBob;
+        ctx.fillStyle = '#475569';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, lerp(this.cx, headX, 0.5) - 9, headY + 21, 18, 14, 3);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(lerp(this.cx, headX, 0.5) - 7, headY + 26); ctx.lineTo(lerp(this.cx, headX, 0.5) + 7, headY + 26);
+        ctx.moveTo(lerp(this.cx, headX, 0.5) - 7, headY + 30); ctx.lineTo(lerp(this.cx, headX, 0.5) + 7, headY + 30);
+        ctx.stroke();
+
+        // 7. Retro-Cute Robot Head (Antenna + Ear Sensors + Helmet + Expressive LED Visor!)
+        ctx.save();
+        ctx.translate(headX, headY);
+        const headTilt = this.dropState
+          ? Math.sin(this.time * 24) * 0.14
+          : clamp(shift * 0.0014, -0.09, 0.09);
+        ctx.rotate(headTilt);
+
+        // 7A. Glowing Top Antenna + Coil Ring
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, -24); ctx.lineTo(0, -40);
+        ctx.stroke();
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        // Brass coil collar
+        ctx.fillStyle = '#fbbf24';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.4;
+        roundRectPath(ctx, -5, -31, 10, 4, 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Antenna Energy Orb (pulses cyan / gold on catch / magenta in EX / sparks on miss!)
+        const orbCol = this.dropState ? '#ef4444' : (catchJoy ? '#fde047' : (isEx ? '#e879f9' : '#38bdf8'));
+        const orbGlow = ctx.createRadialGradient(0, -43, 1, 0, -43, catchJoy ? 16 : 11);
+        orbGlow.addColorStop(0, orbCol);
+        orbGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = orbGlow;
+        ctx.beginPath();
+        ctx.arc(0, -43, catchJoy ? 16 : 11, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = orbCol;
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, -43, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(-1.6, -44.6, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Electric short-circuit sparks snapping off antenna on miss!
+        if (this.dropState) {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.0;
+          for (let s = 0; s < 3; s++) {
+            const ang = this.time * 14 + s * 2.1;
+            const r1 = 7;
+            const r2 = 16 + (s % 2) * 5;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang) * r1, -43 + Math.sin(ang) * r1);
+            ctx.lineTo(Math.cos(ang + 0.25) * ((r1 + r2) * 0.5), -43 + Math.sin(ang - 0.25) * ((r1 + r2) * 0.5));
+            ctx.lineTo(Math.cos(ang) * r2, -43 + Math.sin(ang) * r2);
+            ctx.stroke();
+          }
+        }
+
+        // 7B. Twin Side Ear-Dish Audio Sensors
+        for (const side of [-1, 1]) {
+          ctx.fillStyle = '#dc2626';
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 2.0;
+          roundRectPath(ctx, side < 0 ? -33 : 25, -9, 8, 18, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(side < 0 ? -31 : 27, -4, 4, 8);
+        }
+
+        // 7C. Sculpted Retro-Futuristic Helmet Shell (Pearl Chrome + Crimson Crest)
+        const headGrad = ctx.createLinearGradient(-28, -24, 28, 24);
+        headGrad.addColorStop(0, '#ffffff');
+        headGrad.addColorStop(0.45, '#e2e8f0');
+        headGrad.addColorStop(1, '#94a3b8');
+        ctx.fillStyle = headGrad;
         ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(headX, headY, 27, 0, Math.PI * 2);
+        roundRectPath(ctx, -28, -24, 56, 46, 17);
         ctx.fill();
         ctx.stroke();
 
-        // Rosy cheeks
-        ctx.fillStyle = 'rgba(244, 114, 182, 0.35)';
-        ctx.beginPath();
-        ctx.ellipse(headX - 15, headY + 5, 5, 3, 0, 0, Math.PI * 2);
-        ctx.ellipse(headX + 15, headY + 5, 5, 3, 0, 0, Math.PI * 2);
+        // Crimson top crown crest band
+        ctx.fillStyle = '#dc2626';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.6;
+        roundRectPath(ctx, -11, -25, 22, 8, 3.5);
+        ctx.fill();
+        ctx.stroke();
+
+        // 7D. Wide Curved Dark-Glass LED Visor Screen
+        const visorGrad = ctx.createLinearGradient(0, -14, 0, 14);
+        visorGrad.addColorStop(0, '#0b1224');
+        visorGrad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = visorGrad;
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 2.0;
+        roundRectPath(ctx, -22, -13, 44, 27, 9.5);
+        ctx.fill();
+        ctx.stroke();
+
+        // Subtle glass specular highlight arc on top of visor
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+        roundRectPath(ctx, -18, -10.5, 36, 5.5, 3);
         ctx.fill();
 
-        // Classic Top Hat with red ribbon
-        ctx.fillStyle = '#1e293b';
-        roundRectPath(ctx, headX - 25, headY - 32, 50, 8, 4);
-        ctx.fill(); ctx.stroke();
-        roundRectPath(ctx, headX - 16, headY - 54, 32, 24, 5);
-        ctx.fill(); ctx.stroke();
-        ctx.fillStyle = '#ef4444';
-        ctx.fillRect(headX - 15, headY - 36, 30, 5);
+        // 7E. Expressive Ball-Tracking LED Eyes & Mouth
+        const dx = clamp((lookX - headX) / 140, -1, 1) * 3.8;
+        const dy = clamp((lookY - headY) / 140, -1, 1) * 2.6;
 
-        // Expressive ball-tracking eyes
-        const dx = clamp((lookX - headX) / 140, -1, 1) * 3.2;
-        const dy = clamp((lookY - headY) / 140, -1, 1) * 2.8;
-        for (const ex of [-9, 9]) {
-          ctx.fillStyle = '#ffffff';
-          ctx.strokeStyle = '#0f172a';
-          ctx.lineWidth = 1.6;
-          ctx.beginPath();
-          ctx.arc(headX + ex, headY - 3, 5.8, 0, Math.PI * 2);
-          ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#0f172a';
-          ctx.beginPath();
-          ctx.arc(headX + ex + dx, headY - 3 + dy, this.dropState ? 1.8 : 2.9, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // Mouth
-        ctx.strokeStyle = '#7c2d12';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
         if (this.dropState) {
-          ctx.fillStyle = '#7c2d12';
-          ctx.arc(headX, headY + 12, 6, 0, Math.PI * 2);
+          // Red X_X Short-Circuit Eyes + Glitch Zigzag Mouth
+          ctx.strokeStyle = '#fb7185';
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = 'round';
+          for (const ex of [-10, 10]) {
+            ctx.beginPath();
+            ctx.moveTo(ex - 4, -5.5); ctx.lineTo(ex + 4, 2.5);
+            ctx.moveTo(ex + 4, -5.5); ctx.lineTo(ex - 4, 2.5);
+            ctx.stroke();
+          }
+          ctx.strokeStyle = '#fda4af';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(-8, 9); ctx.lineTo(-4, 6); ctx.lineTo(0, 9.5); ctx.lineTo(4, 6); ctx.lineTo(8, 9);
+          ctx.stroke();
+        } else if (catchJoy) {
+          // Joyful Golden-Cyan ^  ^ Happy LED Eyes + Rosy LED Cheeks + Big Smile!
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.8;
+          ctx.lineCap = 'round';
+          for (const ex of [-10, 10]) {
+            ctx.beginPath();
+            ctx.arc(ex, 0.5, 4.6, Math.PI * 1.15, Math.PI * 1.85);
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(244, 114, 182, 0.65)';
+          ctx.beginPath();
+          ctx.arc(-15.5, 5.5, 2.4, 0, Math.PI * 2);
+          ctx.arc(15.5, 5.5, 2.4, 0, Math.PI * 2);
           ctx.fill();
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(0, 4.2, 6.2, 0.15 * Math.PI, 0.85 * Math.PI);
+          ctx.stroke();
         } else {
-          ctx.arc(headX, headY + 7, 7, 0.15 * Math.PI, 0.85 * Math.PI);
+          // Luminous Ball-Tracking Cyan LED Oval Eyes (EX magenta-cyan glow at LV 11+)
+          const eyeColor = isEx ? '#f0abfc' : '#38bdf8';
+          const eyeGlow = isEx ? 'rgba(232, 121, 249, 0.45)' : 'rgba(56, 189, 248, 0.45)';
+          for (const ex of [-10, 10]) {
+            const px = ex + dx;
+            const py = -2 + dy;
+            ctx.fillStyle = eyeGlow;
+            ctx.beginPath();
+            ctx.ellipse(px, py, 6.2, 7.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = eyeColor;
+            ctx.beginPath();
+            ctx.ellipse(px, py, 4.1, 5.2, 0, 0, Math.PI * 2);
+            ctx.fill();
+            // Crisp bright LED sparkle
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(px - 1.3, py - 1.8, 1.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Friendly glowing LED smile
+          ctx.strokeStyle = eyeColor;
+          ctx.lineWidth = 2.0;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(dx * 0.4, 5.2, 5.4, 0.2 * Math.PI, 0.8 * Math.PI);
           ctx.stroke();
         }
+
+        ctx.restore();
         ctx.restore();
       }
     }
@@ -5819,6 +6329,9 @@
     const ctx = canvas.getContext('2d');
     const bezelTitle = document.getElementById('bezelTitle');
     const bezelClock = document.getElementById('bezelClock');
+    const btnFullscreen = document.getElementById('btnFullscreen');
+    const fsBtnText = document.getElementById('fsBtnText');
+    const gwToast = document.getElementById('gwToast');
     const btnLeft = document.getElementById('btnLeft');
     const btnRight = document.getElementById('btnRight');
     const zoneLeft = document.getElementById('zoneLeft');
@@ -5880,6 +6393,157 @@
     }
     updateClock();
     setInterval(updateClock, 15000);
+
+    // Dual-Layer Smart Fullscreen Controller:
+    // Layer 1: Native Fullscreen API (Android Chrome / Edge / Firefox / Desktop — hides address & nav bars)
+    // Layer 2: Cinema Fill Fallback (iframe preview / in-app WebView / iPhone Safari — fills 100% viewport + toast hint)
+    let fallbackFillActive = false;
+    let toastTimer = null;
+
+    function showToast(msg, durationMs = 2800) {
+      if (!gwToast) return;
+      gwToast.textContent = msg;
+      gwToast.classList.add('is-show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        gwToast.classList.remove('is-show');
+      }, durationMs);
+    }
+
+    function isFullscreenSupported() {
+      const root = document.documentElement;
+      const enabled = Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+      const hasReq = Boolean(root && (root.requestFullscreen || root.webkitRequestFullscreen));
+      return enabled && hasReq;
+    }
+
+    function getFullscreenElement() {
+      return document.fullscreenElement || document.webkitFullscreenElement || null;
+    }
+
+    function isFullscreenActive() {
+      return Boolean(getFullscreenElement()) || fallbackFillActive;
+    }
+
+    function getFallbackHint() {
+      let inIframe = false;
+      try { inIframe = window.self !== window.top; } catch (_) { inIframe = true; }
+      const isIOS = /iP(hone|ad|od)/i.test(navigator.userAgent || '')
+        || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (inIframe) return '已切換滿屏顯示 · 瀏覽器直開網址可隱藏網址列';
+      if (isIOS) return '已切換滿屏顯示 · Safari 分享→加入主畫面可真全屏';
+      return '已切換滿屏顯示 · 再按「退出」可還原';
+    }
+
+    function syncFullscreenButton() {
+      if (!btnFullscreen) return;
+      const active = isFullscreenActive();
+      document.body.classList.toggle('gw-fill-mode', active);
+      btnFullscreen.classList.toggle('is-fs', active);
+      btnFullscreen.setAttribute('aria-label', active ? '退出全屏' : '切換全屏');
+      if (fsBtnText) fsBtnText.textContent = active ? '退出' : '全屏';
+    }
+
+    function enterFallbackFill(silent = false) {
+      fallbackFillActive = true;
+      syncFullscreenButton();
+      resizeCanvas();
+      setTimeout(resizeCanvas, 120);
+      if (!silent) showToast(getFallbackHint());
+    }
+
+    function exitAllFullscreen() {
+      fallbackFillActive = false;
+      if (getFullscreenElement()) {
+        try {
+          const exitFn = document.exitFullscreen || document.webkitExitFullscreen;
+          if (exitFn) {
+            const p = exitFn.call(document);
+            if (p && typeof p.catch === 'function') p.catch(() => {});
+          }
+        } catch (_) {}
+      }
+      syncFullscreenButton();
+      resizeCanvas();
+      setTimeout(resizeCanvas, 120);
+    }
+
+    function toggleFullscreen() {
+      audio.unlock();
+      audio.sfxClick();
+      if (isFullscreenActive()) {
+        exitAllFullscreen();
+        return;
+      }
+
+      if (!isFullscreenSupported()) {
+        enterFallbackFill();
+        return;
+      }
+
+      const root = document.documentElement;
+      try {
+        if (root.requestFullscreen) {
+          let p;
+          try {
+            p = root.requestFullscreen({ navigationUI: 'hide' });
+          } catch (_) {
+            p = root.requestFullscreen();
+          }
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              syncFullscreenButton();
+              resizeCanvas();
+              showToast('已開啟全屏模式 · 再按「退出」可還原', 2000);
+            }).catch(() => {
+              // Retry plain requestFullscreen() once, else gracefully activate Cinema Fill fallback!
+              try {
+                const p2 = root.requestFullscreen();
+                if (p2 && typeof p2.then === 'function') {
+                  p2.then(() => {
+                    syncFullscreenButton();
+                    resizeCanvas();
+                  }).catch(() => enterFallbackFill());
+                } else {
+                  enterFallbackFill();
+                }
+              } catch (_) {
+                enterFallbackFill();
+              }
+            });
+          } else {
+            setTimeout(() => {
+              if (!getFullscreenElement()) enterFallbackFill();
+            }, 140);
+          }
+        } else if (root.webkitRequestFullscreen) {
+          root.webkitRequestFullscreen();
+          setTimeout(() => {
+            if (!getFullscreenElement()) enterFallbackFill();
+          }, 140);
+        } else {
+          enterFallbackFill();
+        }
+      } catch (_) {
+        enterFallbackFill();
+      }
+    }
+
+    if (btnFullscreen) {
+      btnFullscreen.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleFullscreen();
+      });
+    }
+    ['fullscreenchange', 'webkitfullscreenchange'].forEach(evt => {
+      document.addEventListener(evt, () => {
+        if (!getFullscreenElement()) fallbackFillActive = false;
+        syncFullscreenButton();
+        resizeCanvas();
+        setTimeout(resizeCanvas, 150);
+      });
+    });
+    syncFullscreenButton();
 
     function syncSysButtons() {
       document.querySelectorAll('[data-sys="gameA"]').forEach(el => el.classList.toggle('active-mode', app.mode === 'A'));
@@ -7006,6 +7670,9 @@
       goToMenu,
       confirmPendingAction,
       cancelConfirmAction,
+      isFullscreenSupported,
+      isFullscreenActive,
+      toggleFullscreen,
       handleDirectionInput,
       handleSystemAction
     };
