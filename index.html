@@ -2435,9 +2435,24 @@
         return counts;
       }
 
+      isBlindTrackMode() {
+        return this.mode === 'A' && this.level >= 30;
+      }
+
+      isChaosStageMode() {
+        return this.mode === 'A' && this.level >= 35;
+      }
+
+      isOverdriveSpeedMode() {
+        return this.mode === 'A' && this.level >= 40;
+      }
+
       getHudBallLabel() {
         const totalBalls = this.balls.length + this.waveQueue.length;
         if (this.stage4Active) {
+          if (this.isOverdriveSpeedMode()) return `${totalBalls}球·極速`;
+          if (this.isChaosStageMode()) return `${totalBalls}球·極變`;
+          if (this.isBlindTrackMode()) return `${totalBalls}球·盲軌`;
           const lbl = (this.trackDefs[this.currentDoubleTrack] || this.trackDefs.outer).label;
           return `${totalBalls}球·${lbl}x2`;
         }
@@ -2479,10 +2494,14 @@
       }
 
       getEffectiveSpeedLevel() {
+        if (this.isOverdriveSpeedMode()) {
+          // Game A LV 40+: subtle +4.5% speed bump above LV 10 (0.3225s -> ~0.308s), permanently capped!
+          return 10.82;
+        }
         if (this.stage4Active) {
           // Ease back to LV 8 speed when the extra-ball double-track stage starts at LV 15,
           // then gently re-ramp back to LV 10!
-          // LV 15-16: 8.0 | LV 17-18: 8.5 | LV 19-20: 9.0 | LV 21-22: 9.5 | LV 23+: 10.0
+          // LV 15-16: 8.0 | LV 17-18: 8.5 | LV 19-20: 9.0 | LV 21-22: 9.5 | LV 23-39: 10.0
           const steps = Math.floor(Math.max(0, this.level - 15) / 2);
           return Math.min(10, 8 + steps * 0.5);
         }
@@ -2492,7 +2511,8 @@
       getBeatDuration() {
         const speedLv = this.getEffectiveSpeedLevel();
         const base = this.mode === 'A' ? 0.48 : 0.40;
-        const speedUp = Math.min(0.165, (speedLv - 1) * 0.0175);
+        const maxSpeedUp = this.isOverdriveSpeedMode() ? 0.172 : 0.165;
+        const speedUp = Math.min(maxSpeedUp, (speedLv - 1) * 0.0175);
         const breather = (this.catches >= 50 && (this.catches % 50) < 3) ? 0.032 : 0;
         const minFloor = this.mode === 'A' ? 0.27 : 0.235;
         return Math.max(minFloor, base - speedUp + breather);
@@ -2544,7 +2564,7 @@
         const effLv = Math.min(this.level, 10);
         const speedLv = this.getEffectiveSpeedLevel();
         audio.sfxTick(this.beatNum % 2 === 0);
-        audio.setTempoScale(1 + Math.min(0.26, (speedLv - 1) * 0.028));
+        audio.setTempoScale(1 + Math.min(this.isOverdriveSpeedMode() ? 0.30 : 0.26, (speedLv - 1) * 0.028));
 
         for (const b of this.balls) {
           b.step += b.dir;
@@ -2565,10 +2585,11 @@
               b.phantom = false;
 
               const basePts = this.mode === 'A' ? 1 : 10;
-              const mult = prevPhantom === 'stealth' ? 3 : (prevPhantom ? 2 : 1);
+              const mult = prevPhantom === 'chaos' ? 4 : (prevPhantom === 'stealth' ? 3 : (prevPhantom ? 2 : 1));
               const pts = basePts * mult;
               if (prevPhantom) this.phantomCatches++;
               if (prevPhantom === 'stealth') this.stealthCatches++;
+              if (prevPhantom === 'chaos') this.chaosCatches = (this.chaosCatches || 0) + 1;
 
               this.score += pts;
               if (isLeft) this.handBounceL = 1;
@@ -2635,6 +2656,15 @@
                   this.targetDoubleTrack = this.pickRandomOtherTrack(this.currentDoubleTrack);
                   const lbl = this.trackDefs[this.targetDoubleTrack].label;
                   this.fx.banner(`LV 23 · 四軌隨機雙球（${lbl}軌）！`, '#e879f9');
+                } else if (this.mode === 'A' && this.level === 30) {
+                  this.fx.flash('#38bdf8', 0.18);
+                  this.fx.banner('LV 30 · 軌跡隱藏（盲判模式）！', '#38bdf8');
+                } else if (this.mode === 'A' && this.level === 35) {
+                  this.fx.flash('#f472b6', 0.20);
+                  this.fx.banner('LV 35 · 四球極變（亂軌＋雙幻影）！', '#f472b6');
+                } else if (this.mode === 'A' && this.level === 40) {
+                  this.fx.flash('#fbbf24', 0.22);
+                  this.fx.banner('LV 40 · 極限微加速！', '#fbbf24');
                 } else if (this.level === 6) {
                   this.fx.banner('LV 6 · 深層鬼影解鎖！', '#e879f9');
                 } else if (this.level <= 10) {
@@ -2652,7 +2682,11 @@
               if (triggerStageWave) return;
 
               const pt = this.ballArcXY(b, b.step);
-              if (prevPhantom === 'stealth') {
+              if (prevPhantom === 'chaos') {
+                audio.sfxBank();
+                this.fx.burst(pt.x, pt.y, '#fbbf24', 24, 185, 210, 4.8);
+                this.fx.popup(pt.x, pt.y - 30, `極變 +${pts}!`, '#fde047', 1.32);
+              } else if (prevPhantom === 'stealth') {
                 audio.sfxBank();
                 this.fx.burst(pt.x, pt.y, '#e879f9', 20, 175, 200, 4.5);
                 this.fx.popup(pt.x, pt.y - 28, `幽影 +${pts}!`, '#f0abfc', 1.25);
@@ -2679,41 +2713,58 @@
                 }
               }
 
-              // Random Double-Ball Track Rotation (Game A: LV 21+, Game B: LV 23+)
-              const randomDoubleStartLv = this.mode === 'B' ? 23 : 21;
-              if (this.stage4Active && this.level >= randomDoubleStartLv) {
-                this.lv21CatchCounter++;
-                if (this.lv21CatchCounter >= 8 && this.currentDoubleTrack === this.targetDoubleTrack) {
-                  this.lv21CatchCounter = 0;
-                  this.targetDoubleTrack = this.pickRandomOtherTrack(this.currentDoubleTrack);
-                  const lbl = this.trackDefs[this.targetDoubleTrack].label;
-                  this.fx.banner(`雙球轉軌 · ${lbl}軌 x2！`, '#e879f9');
-                }
-              }
-
-              // Smooth live 1-ball migration whenever targetDoubleTrack changes (A: LV17/19/21+, B: LV17/19/21/23+)
-              if (this.stage4Active && this.waveQueue.length === 0) {
-                const counts = this.getTrackCounts();
-                if (counts[b.def.name] >= 2 && b.def.name !== this.targetDoubleTrack) {
-                  const nextDef = this.trackDefs[this.targetDoubleTrack];
-                  b.def = nextDef;
+              // Game A LV 35+ Chaos Stage: ALL 4 balls can independently morph onto random tracks while keeping mod 8 zero-collision beats!
+              if (this.isChaosStageMode() && this.stage4Active && this.waveQueue.length === 0) {
+                if (Math.random() < 0.62) {
+                  const nextName = this.pickRandomOtherTrack(b.fromDef.name);
+                  b.def = this.trackDefs[nextName];
                   b.isShifting = true;
-                  this.currentDoubleTrack = this.targetDoubleTrack;
                   this.shiftCount++;
                   audio.sfxShift();
-                  this.fx.burst(pt.x, pt.y - 8, '#fde047', 10, 95, 80, 3.4);
-                  this.fx.popup(pt.x, pt.y - 44, `轉${nextDef.label}軌!`, '#2dd4bf', 1.0);
+                  this.fx.burst(pt.x, pt.y - 6, '#2dd4bf', 9, 95, 80, 3.2);
+                }
+              } else {
+                // Random Double-Ball Track Rotation (Game A: LV 21-34, Game B: LV 23+)
+                const randomDoubleStartLv = this.mode === 'B' ? 23 : 21;
+                if (this.stage4Active && this.level >= randomDoubleStartLv) {
+                  this.lv21CatchCounter++;
+                  if (this.lv21CatchCounter >= 8 && this.currentDoubleTrack === this.targetDoubleTrack) {
+                    this.lv21CatchCounter = 0;
+                    this.targetDoubleTrack = this.pickRandomOtherTrack(this.currentDoubleTrack);
+                    const lbl = this.trackDefs[this.targetDoubleTrack].label;
+                    this.fx.banner(`雙球轉軌 · ${lbl}軌 x2！`, '#e879f9');
+                  }
+                }
+
+                // Smooth live 1-ball migration whenever targetDoubleTrack changes (A: LV17-34, B: LV17+)
+                if (this.stage4Active && this.waveQueue.length === 0) {
+                  const counts = this.getTrackCounts();
+                  if (counts[b.def.name] >= 2 && b.def.name !== this.targetDoubleTrack) {
+                    const nextDef = this.trackDefs[this.targetDoubleTrack];
+                    b.def = nextDef;
+                    b.isShifting = true;
+                    this.currentDoubleTrack = this.targetDoubleTrack;
+                    this.shiftCount++;
+                    audio.sfxShift();
+                    this.fx.burst(pt.x, pt.y - 8, '#fde047', 10, 95, 80, 3.4);
+                    this.fx.popup(pt.x, pt.y - 44, `轉${nextDef.label}軌!`, '#2dd4bf', 1.0);
+                  }
                 }
               }
 
-              // 3-Tier Phantom Trick Balls:
-              // LV 2-3: 'flicker' | LV 4-5: 'flicker'/'mirage' | LV 6+: 'stealth' (ultra-elusive!) & 'mirage'
+              // Multi-Tier Phantom Trick Balls:
+              // LV 2-3: 'flicker' | LV 4-5: 'flicker'/'mirage' | LV 6+: 'stealth' & 'mirage'
+              // Game A LV 35+ Chaos: up to 3 active phantoms + 'chaos' (Dual-Mirage + Deep Stealth, 4x!) + compound track-shift!
+              const chaosMode = this.isChaosStageMode();
               const activePhantoms = this.balls.filter(other => other !== b && other.phantom).length;
-              const maxPhantoms = this.level >= 7 ? 2 : 1;
+              const maxPhantoms = chaosMode ? 3 : (this.level >= 7 ? 2 : 1);
               if (this.level >= 2 && activePhantoms < maxPhantoms) {
-                const chance = clamp(0.24 + (effLv - 2) * 0.045, 0.24, 0.52);
+                const chance = chaosMode ? 0.72 : clamp(0.24 + (effLv - 2) * 0.045, 0.24, 0.52);
                 if (Math.random() < chance) {
-                  if (this.level >= 6) {
+                  if (chaosMode) {
+                    const r = Math.random();
+                    b.phantom = r < 0.45 ? 'chaos' : (r < 0.80 ? 'stealth' : 'mirage');
+                  } else if (this.level >= 6) {
                     b.phantom = Math.random() < 0.65 ? 'stealth' : 'mirage';
                   } else if (this.level >= 4) {
                     b.phantom = Math.random() < 0.55 ? 'mirage' : 'flicker';
@@ -2722,7 +2773,8 @@
                   }
                   b.mirageSign = b.def.halfW >= 160 ? -1 : 1;
                   audio.sfxPhantom();
-                  this.fx.burst(pt.x, pt.y - 8, b.phantom === 'stealth' ? '#f0abfc' : '#c084fc', 8, 75, 60, 3.2);
+                  const burstCol = b.phantom === 'chaos' ? '#fbbf24' : (b.phantom === 'stealth' ? '#f0abfc' : '#c084fc');
+                  this.fx.burst(pt.x, pt.y - 8, burstCol, 9, 80, 65, 3.3);
                 }
               }
             } else {
@@ -2783,7 +2835,7 @@
       update(dt) {
         this.time += dt;
         const effLv = Math.min(this.level, 10);
-        const moveSpd = 25 + (effLv - 1) * 2.5;
+        const moveSpd = 25 + (effLv - 1) * 2.5 + (this.isOverdriveSpeedMode() ? 3 : 0);
         this.visualPos += (this.pos - this.visualPos) * Math.min(1, dt * moveSpd);
         this.handBounceL = Math.max(0, this.handBounceL - dt * 6);
         this.handBounceR = Math.max(0, this.handBounceR - dt * 6);
@@ -2833,11 +2885,12 @@
         }
 
         const beatProgress = clamp(this.beatTimer / beatDur, 0, 1);
+        const maxTrail = this.isBlindTrackMode() ? 4 : 9;
         for (const b of this.balls) {
           const visualStep = b.step + b.dir * beatProgress;
           const pt = this.ballArcXY(b, visualStep);
           b.trail.push({ x: pt.x, y: pt.y });
-          if (b.trail.length > 9) b.trail.shift();
+          while (b.trail.length > maxTrail) b.trail.shift();
         }
       }
 
@@ -2865,11 +2918,12 @@
         }
         ctx.restore();
 
-        // Faint slot marker ticks for all hand slots
+        // Faint slot marker ticks for all hand slots (kept subtle in LV 30+ blind mode so player reads flight purely by eye!)
+        const blindMode = this.isBlindTrackMode();
         for (const hw of this.allSlotHalfWs) {
           for (const sx of [-hw, hw]) {
             ctx.save();
-            ctx.strokeStyle = 'rgba(255, 240, 200, 0.22)';
+            ctx.strokeStyle = blindMode ? 'rgba(255, 240, 200, 0.15)' : 'rgba(255, 240, 200, 0.22)';
             ctx.lineWidth = 1.4;
             ctx.beginPath();
             ctx.ellipse(this.cx + sx, this.handY + 5, 13, 4.5, 0, 0, Math.PI * 2);
@@ -2878,62 +2932,64 @@
           }
         }
 
-        // Dotted arc guides + imminent catch target pulse (highlights shifted arcs & double-ball tracks!)
-        const drawnStaticTracks = new Set();
-        const trackCounts = this.stage4Active ? this.getTrackCounts() : null;
-        for (const b of this.balls) {
-          const drawGuide = b.isShifting || !drawnStaticTracks.has(b.def.name);
-          if (!b.isShifting) drawnStaticTracks.add(b.def.name);
+        // Dotted arc guides + imminent catch target pulse (hidden in Game A LV 30+ Blind-Track Master Mode!)
+        if (!blindMode) {
+          const drawnStaticTracks = new Set();
+          const trackCounts = this.stage4Active ? this.getTrackCounts() : null;
+          for (const b of this.balls) {
+            const drawGuide = b.isShifting || !drawnStaticTracks.has(b.def.name);
+            if (!b.isShifting) drawnStaticTracks.add(b.def.name);
 
-          if (drawGuide) {
-            const isDouble = trackCounts && trackCounts[b.def.name] >= 2;
-            ctx.save();
-            if (b.isShifting) {
-              ctx.strokeStyle = '#2dd4bf';
-              ctx.globalAlpha = b.phantom === 'stealth' ? 0.16 : 0.44;
-              ctx.lineWidth = 2.4;
-              ctx.setLineDash([6, 5]);
-            } else {
-              ctx.strokeStyle = b.phantom === 'stealth' ? '#e879f9' : (b.phantom ? '#c084fc' : b.def.color);
-              ctx.globalAlpha = b.phantom === 'stealth' ? 0.07 : (isDouble ? 0.34 : (b.phantom ? 0.28 : 0.22));
-              ctx.lineWidth = isDouble ? 2.6 : 2;
-              ctx.setLineDash([4, 8]);
+            if (drawGuide) {
+              const isDouble = trackCounts && trackCounts[b.def.name] >= 2;
+              ctx.save();
+              if (b.isShifting) {
+                ctx.strokeStyle = '#2dd4bf';
+                ctx.globalAlpha = b.phantom === 'stealth' ? 0.16 : 0.44;
+                ctx.lineWidth = 2.4;
+                ctx.setLineDash([6, 5]);
+              } else {
+                ctx.strokeStyle = b.phantom === 'stealth' ? '#e879f9' : (b.phantom ? '#c084fc' : b.def.color);
+                ctx.globalAlpha = b.phantom === 'stealth' ? 0.07 : (isDouble ? 0.34 : (b.phantom ? 0.28 : 0.22));
+                ctx.lineWidth = isDouble ? 2.6 : 2;
+                ctx.setLineDash([4, 8]);
+              }
+              ctx.beginPath();
+              for (let k = 0; k <= 24; k++) {
+                const p = this.ballArcXY(b, (k / 24) * b.steps);
+                if (k === 0) ctx.moveTo(p.x, p.y);
+                else ctx.lineTo(p.x, p.y);
+              }
+              ctx.stroke();
+              ctx.restore();
             }
-            ctx.beginPath();
-            for (let k = 0; k <= 24; k++) {
-              const p = this.ballArcXY(b, (k / 24) * b.steps);
-              if (k === 0) ctx.moveTo(p.x, p.y);
-              else ctx.lineTo(p.x, p.y);
-            }
-            ctx.stroke();
-            ctx.restore();
-          }
 
-          const nextStep = b.step + b.dir;
-          const destSide = b.dir > 0 ? b.steps : 0;
-          const sidesToShow = b.isShifting ? [destSide] : [0, b.steps];
-          for (const side of sidesToShow) {
-            const isLeftSide = side === 0;
-            const p = { x: this.cx + (isLeftSide ? -b.def.halfW : b.def.halfW), y: this.handY - 12 };
-            const covered = this.pos === (isLeftSide ? b.def.leftPos : b.def.rightPos);
-            const imminent = !this.dropState && !this.stageTransition && nextStep === side;
-            ctx.save();
-            ctx.strokeStyle = imminent
-              ? (b.isShifting ? '#2dd4bf' : (b.phantom ? '#f0abfc' : '#ffffff'))
-              : (b.isShifting ? '#2dd4bf' : b.def.color);
-            ctx.globalAlpha = imminent ? (0.64 + beatProgress * 0.36) : (covered ? 0.78 : 0.28);
-            ctx.lineWidth = imminent ? 3.4 : (covered ? 2.4 : 1.5);
-            ctx.beginPath();
-            ctx.ellipse(p.x, this.handY + 4, imminent ? 18 - beatProgress * 4 : 15, 5.5, 0, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.restore();
+            const nextStep = b.step + b.dir;
+            const destSide = b.dir > 0 ? b.steps : 0;
+            const sidesToShow = b.isShifting ? [destSide] : [0, b.steps];
+            for (const side of sidesToShow) {
+              const isLeftSide = side === 0;
+              const p = { x: this.cx + (isLeftSide ? -b.def.halfW : b.def.halfW), y: this.handY - 12 };
+              const covered = this.pos === (isLeftSide ? b.def.leftPos : b.def.rightPos);
+              const imminent = !this.dropState && !this.stageTransition && nextStep === side;
+              ctx.save();
+              ctx.strokeStyle = imminent
+                ? (b.isShifting ? '#2dd4bf' : (b.phantom ? '#f0abfc' : '#ffffff'))
+                : (b.isShifting ? '#2dd4bf' : b.def.color);
+              ctx.globalAlpha = imminent ? (0.64 + beatProgress * 0.36) : (covered ? 0.78 : 0.28);
+              ctx.lineWidth = imminent ? 3.4 : (covered ? 2.4 : 1.5);
+              ctx.beginPath();
+              ctx.ellipse(p.x, this.handY + 4, imminent ? 18 - beatProgress * 4 : 15, 5.5, 0, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
           }
         }
 
-        // HD Ink-Outlined Juggler
+        // HD Ink-Outlined Stage Robot Juggler
         this.drawJuggler(ctx, beatProgress);
 
-        // Balls, Ghost Afterimages, Mirage Decoys, Track-Shift Halos & LV 6+ Deep Stealth Wisps
+        // Balls, Ghost Afterimages, Mirage / Dual-Mirage Chaos Decoys, Track-Shift Halos & Stealth Wisps
         if (!this.dropState && !this.stageTransition) {
           for (const b of this.balls) {
             const visualStep = b.step + b.dir * beatProgress;
@@ -2946,30 +3002,35 @@
             let ballAlpha = 1.0;
             let drawCol = b.def.color;
             let drawGlow = b.def.glow;
-            const isStealth = b.phantom === 'stealth';
+            const isChaos = b.phantom === 'chaos';
+            const isStealth = b.phantom === 'stealth' || isChaos;
             if (b.phantom) {
-              drawCol = isStealth ? '#d946ef' : '#c084fc';
-              drawGlow = isStealth ? '#a5f3fc' : '#67e8f9';
-              const solidZone = isStealth ? 1.35 : 1.5;
+              drawCol = isChaos ? '#f472b6' : (isStealth ? '#d946ef' : '#c084fc');
+              drawGlow = isChaos ? '#fde047' : (isStealth ? '#a5f3fc' : '#67e8f9');
+              const solidZone = isChaos ? 1.32 : (isStealth ? 1.35 : 1.5);
               const inMidAir = distToLand > solidZone && flightU > 0.10 && flightU < 0.88;
               if (inMidAir) {
-                if (isStealth) {
+                if (isChaos) {
+                  const pulse = Math.pow(0.5 + 0.5 * Math.sin(this.time * 16 + b.def.halfW * 0.13), 3);
+                  ballAlpha = 0.05 + 0.29 * pulse;
+                } else if (isStealth) {
                   const pulse = Math.pow(0.5 + 0.5 * Math.sin(this.time * 13 + b.def.halfW * 0.1), 4);
                   ballAlpha = 0.04 + 0.26 * pulse;
                 } else {
                   ballAlpha = 0.16 + 0.46 * (0.5 + 0.5 * Math.sin(this.time * 22));
                 }
               } else if (distToLand <= solidZone) {
-                ballAlpha = clamp(1 - (distToLand - 0.85) * 0.45, 0.62, 1.0);
+                ballAlpha = clamp(1 - (distToLand - 0.85) * 0.45, 0.65, 1.0);
               }
             }
 
-            // Trails
+            // Trails (shortened & subtly damped in LV 30+ blind mode so trails don't leak the hidden arc!)
+            const blindDamp = blindMode ? 0.55 : 1.0;
             for (let i = 0; i < b.trail.length; i++) {
               const tp = b.trail[i];
               const frac = (i + 1) / b.trail.length;
               ctx.fillStyle = b.isShifting && !b.phantom ? '#2dd4bf' : drawCol;
-              const trailScale = isStealth ? 0.24 * Math.max(0.16, ballAlpha) : (b.phantom ? 0.42 : 0.34) * Math.max(0.35, ballAlpha);
+              const trailScale = (isStealth ? 0.24 * Math.max(0.16, ballAlpha) : (b.phantom ? 0.42 : 0.34) * Math.max(0.35, ballAlpha)) * blindDamp;
               ctx.globalAlpha = frac * trailScale;
               ctx.beginPath();
               ctx.arc(tp.x, tp.y, 5.5 + frac * (b.phantom ? 7.5 : 6), 0, Math.PI * 2);
@@ -2980,7 +3041,7 @@
             // Track-Shift electric cyan aura ring so players clearly spot track-morphing balls!
             if (b.isShifting && ballAlpha > 0.12) {
               ctx.save();
-              ctx.strokeStyle = '#2dd4bf';
+              ctx.strokeStyle = isChaos ? '#fde047' : '#2dd4bf';
               ctx.globalAlpha = Math.min(0.85, ballAlpha * 0.9);
               ctx.lineWidth = 2.2;
               ctx.setLineDash([5, 3]);
@@ -2990,12 +3051,12 @@
               ctx.restore();
             }
 
-            // Faint spectral ripple ring for Deep Stealth
+            // Faint spectral ripple ring for Deep Stealth / Chaos
             if (isStealth && distToLand > 1.35 && flightU > 0.12 && flightU < 0.86) {
               const ringPulse = (this.time * 2.8 + b.def.halfW * 0.01) % 1;
               ctx.save();
-              ctx.strokeStyle = '#e879f9';
-              ctx.globalAlpha = (1 - ringPulse) * 0.34;
+              ctx.strokeStyle = isChaos ? '#fbbf24' : '#e879f9';
+              ctx.globalAlpha = (1 - ringPulse) * 0.36;
               ctx.lineWidth = 1.6;
               ctx.setLineDash([3, 4]);
               ctx.beginPath();
@@ -3004,8 +3065,27 @@
               ctx.restore();
             }
 
-            // Optional Mirage Decoy splitting off near apex (LV 4+, symmetric L↔R & dissolves before final 1.5 beats!)
-            if (b.phantom === 'mirage' && distToLand > 1.5 && flightU > 0.18 && flightU < 0.74) {
+            // LV 35+ Chaos Dual-Mirage Decoys (splits TWO shimmering mirror decoys on both sides, dissolving before final 1.45 beats!)
+            if (isChaos && distToLand > 1.45 && flightU > 0.16 && flightU < 0.76) {
+              const env = Math.sin(((flightU - 0.16) / 0.60) * Math.PI);
+              const swirl = Math.sin(this.time * 11 + b.def.halfW * 0.05) * 7;
+              for (const side of [-1, 1]) {
+                const fx = pt.x + side * (31 * env + swirl * 0.5);
+                const fy = pt.y - 16 * env + side * swirl;
+                ctx.save();
+                ctx.globalAlpha = 0.54 * env;
+                ctx.strokeStyle = side < 0 ? '#67e8f9' : '#fde047';
+                ctx.fillStyle = side < 0 ? 'rgba(244, 114, 182, 0.32)' : 'rgba(192, 132, 252, 0.32)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([4, 3]);
+                ctx.beginPath();
+                ctx.arc(fx, fy, 12.2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+              }
+            } else if (b.phantom === 'mirage' && distToLand > 1.5 && flightU > 0.18 && flightU < 0.74) {
+              // Standard Mirage Decoy (LV 4+)
               const mirageEnv = Math.sin(((flightU - 0.18) / 0.56) * Math.PI);
               const fx = pt.x + b.mirageSign * 34 * mirageEnv;
               const fy = pt.y - b.mirageSign * 18 * mirageEnv;
@@ -3077,6 +3157,15 @@
         const maxBounce = Math.max(this.handBounceL, this.handBounceR);
         const catchJoy = !this.dropState && maxBounce > 0.24;
         const isEx = this.level >= 11;
+        const isMaster = this.isBlindTrackMode();
+        const isOverdrive = this.isOverdriveSpeedMode();
+        const odPulse = isOverdrive ? (0.5 + 0.5 * Math.sin(this.time * 10)) : 0;
+        const tierAccent = isOverdrive
+          ? (odPulse > 0.5 ? '#fde047' : '#38bdf8')
+          : (isMaster ? '#e0f2fe' : (isEx ? '#e879f9' : '#38bdf8'));
+        const tierGlow = isOverdrive
+          ? 'rgba(251, 191, 36, 0.52)'
+          : (isMaster ? 'rgba(186, 230, 253, 0.48)' : (isEx ? 'rgba(232, 121, 249, 0.45)' : 'rgba(56, 189, 248, 0.45)'));
         const bodyBob = this.dropState
           ? Math.sin(this.time * 38) * 1.8
           : Math.sin(this.time * 4.2) * 1.4 + maxBounce * 2.6;
@@ -3145,8 +3234,8 @@
           roundRectPath(ctx, bx, 338, 26, 13, 5.5);
           ctx.fill();
           ctx.stroke();
-          // Cyan magnetic stabilizer pad on sole
-          ctx.fillStyle = this.dropState ? '#ef4444' : (isEx ? '#e879f9' : '#38bdf8');
+          // Magnetic stabilizer pad on sole
+          ctx.fillStyle = this.dropState ? '#ef4444' : tierAccent;
           ctx.fillRect(bx + 4, 348.5, 18, 2.5);
         }
 
@@ -3277,7 +3366,7 @@
           // Luminous inner magnetic cushion pad (cyan normally, radiant gold on catch bounce!)
           const padCol = bounce > 0.18
             ? '#fef08a'
-            : (this.dropState ? '#fb7185' : (isEx ? '#f0abfc' : '#38bdf8'));
+            : (this.dropState ? '#fb7185' : tierAccent);
           ctx.fillStyle = padCol;
           ctx.beginPath();
           ctx.ellipse(0, 2.5, 9.6, 4.2, 0, 0, Math.PI * 2);
@@ -3362,9 +3451,13 @@
           if (this.dropState) {
             ctx.fillStyle = (Math.floor(this.time * 12) % 2 === 0) ? '#ef4444' : '#450a0a';
           } else if (lit) {
-            ctx.fillStyle = isEx
-              ? (i >= 3 ? '#e879f9' : '#38bdf8')
-              : (i === 4 ? '#facc15' : (i >= 2 ? '#4ade80' : '#38bdf8'));
+            ctx.fillStyle = isOverdrive
+              ? (i >= 3 ? '#fde047' : '#38bdf8')
+              : (isMaster
+                ? (i >= 3 ? '#e0f2fe' : '#38bdf8')
+                : (isEx
+                  ? (i >= 3 ? '#e879f9' : '#38bdf8')
+                  : (i === 4 ? '#facc15' : (i >= 2 ? '#4ade80' : '#38bdf8'))));
           } else {
             ctx.fillStyle = 'rgba(148, 163, 184, 0.18)';
           }
@@ -3372,7 +3465,7 @@
           ctx.fill();
         }
         // Mini glowing power core indicator below equalizer
-        const coreCol = this.dropState ? '#ef4444' : (catchJoy ? '#fde047' : (isEx ? '#e879f9' : '#38bdf8'));
+        const coreCol = this.dropState ? '#ef4444' : (catchJoy ? '#fde047' : tierAccent);
         ctx.fillStyle = coreCol;
         ctx.beginPath();
         ctx.ellipse(this.cx, ty + 48.5, 9, 2.6, 0, 0, Math.PI * 2);
@@ -3428,14 +3521,14 @@
         ctx.fill();
         ctx.stroke();
 
-        // Antenna Energy Orb (pulses cyan / gold on catch / magenta in EX / sparks on miss!)
-        const orbCol = this.dropState ? '#ef4444' : (catchJoy ? '#fde047' : (isEx ? '#e879f9' : '#38bdf8'));
-        const orbGlow = ctx.createRadialGradient(0, -43, 1, 0, -43, catchJoy ? 16 : 11);
+        // Antenna Energy Orb (pulses cyan / gold on catch / magenta in EX / platinum LV30+ / overdrive gold LV40+ / sparks on miss!)
+        const orbCol = this.dropState ? '#ef4444' : (catchJoy ? '#fde047' : tierAccent);
+        const orbGlow = ctx.createRadialGradient(0, -43, 1, 0, -43, (catchJoy || isOverdrive) ? 16 : 11);
         orbGlow.addColorStop(0, orbCol);
         orbGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
         ctx.fillStyle = orbGlow;
         ctx.beginPath();
-        ctx.arc(0, -43, catchJoy ? 16 : 11, 0, Math.PI * 2);
+        ctx.arc(0, -43, (catchJoy || isOverdrive) ? 16 : 11, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = orbCol;
@@ -3555,9 +3648,9 @@
           ctx.arc(0, 4.2, 6.2, 0.15 * Math.PI, 0.85 * Math.PI);
           ctx.stroke();
         } else {
-          // Luminous Ball-Tracking Cyan LED Oval Eyes (EX magenta-cyan glow at LV 11+)
-          const eyeColor = isEx ? '#f0abfc' : '#38bdf8';
-          const eyeGlow = isEx ? 'rgba(232, 121, 249, 0.45)' : 'rgba(56, 189, 248, 0.45)';
+          // Luminous Ball-Tracking LED Oval Eyes (Cyan -> EX Magenta -> Master Platinum -> Overdrive Gold/Cyan!)
+          const eyeColor = tierAccent;
+          const eyeGlow = tierGlow;
           for (const ex of [-10, 10]) {
             const px = ex + dx;
             const py = -2 + dy;
@@ -6734,9 +6827,12 @@
     function getInputTiming() {
       const rawLv = (app.screen === 'playing' && app.game && app.game.level) ? app.game.level : 1;
       const lv = Math.min(rawLv, 10);
+      const isOd = app.screen === 'playing' && app.game && app.game.isOverdriveSpeedMode && app.game.isOverdriveSpeedMode();
+      const baseDelay = Math.max(0.135, 0.225 - (lv - 1) * 0.011);
+      const baseInterval = Math.max(0.072, 0.125 - (lv - 1) * 0.0065);
       return {
-        delay: Math.max(0.135, 0.225 - (lv - 1) * 0.011),
-        interval: Math.max(0.072, 0.125 - (lv - 1) * 0.0065)
+        delay: isOd ? Number((baseDelay * 0.95).toFixed(4)) : baseDelay,
+        interval: isOd ? Number((baseInterval * 0.95).toFixed(4)) : baseInterval
       };
     }
 
@@ -7255,18 +7351,26 @@
       ctx.textAlign = 'center';
       ctx.fillText(`MODE ${app.mode}`, 120, 21);
 
-      // Live Speed Level Badge (LV 1..10, EX glow for LV 11+)
+      // Live Speed Level Badge (LV 1..10, EX LV 11+, Master LV 30+, Overdrive LV 40+)
       const lv = game.level || 1;
+      const isOdLv = game.isOverdriveSpeedMode && game.isOverdriveSpeedMode();
+      const isMasterLv = game.isBlindTrackMode && game.isBlindTrackMode();
       const isExLv = lv >= 11;
-      ctx.fillStyle = isExLv
-        ? 'rgba(217, 70, 239, 0.30)'
-        : (lv >= 6 ? 'rgba(251, 146, 60, 0.28)' : 'rgba(253, 224, 71, 0.2)');
-      ctx.strokeStyle = isExLv ? '#e879f9' : (lv >= 6 ? '#fb923c' : '#fde047');
+      ctx.fillStyle = isOdLv
+        ? 'rgba(251, 191, 36, 0.30)'
+        : (isMasterLv
+          ? 'rgba(56, 189, 248, 0.28)'
+          : (isExLv ? 'rgba(217, 70, 239, 0.30)' : (lv >= 6 ? 'rgba(251, 146, 60, 0.28)' : 'rgba(253, 224, 71, 0.2)')));
+      ctx.strokeStyle = isOdLv
+        ? '#fbbf24'
+        : (isMasterLv ? '#38bdf8' : (isExLv ? '#e879f9' : (lv >= 6 ? '#fb923c' : '#fde047')));
       ctx.lineWidth = 1.4;
       roundRectPath(ctx, 152, 10, 44, 21, 6);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = isExLv ? '#f5d0fe' : (lv >= 6 ? '#fdba74' : '#fef08a');
+      ctx.fillStyle = isOdLv
+        ? '#fef08a'
+        : (isMasterLv ? '#e0f2fe' : (isExLv ? '#f5d0fe' : (lv >= 6 ? '#fdba74' : '#fef08a')));
       ctx.font = '900 10.5px ui-monospace, SFMono-Regular, monospace';
       ctx.fillText(`LV${lv}`, 174, 21);
 
@@ -7306,25 +7410,44 @@
         ctx.fillText(`金袋 x${game.carrying} 返船!`, 357, 21);
       }
 
-      // Ball active ball count & LV 11+ EX mode pill (3球·1變 / 4球·外x2 / 5球·中外x2)
+      // Ball active ball count & LV 11+ EX / LV 30+ Master pill (3球·1變 / 4球·外x2 / 4球·盲軌 / 4球·極變 / 4球·極速)
       if (game.id === 'ball' && game.balls) {
         const label = game.getHudBallLabel ? game.getHudBallLabel() : `${game.balls.length}球`;
         const isExPill = label.length > 2;
         const pillW = label.length >= 6 ? 90 : (isExPill ? 78 : 46);
         const upgraded = game.extraBallAdded || game.stage4Active;
-        ctx.fillStyle = game.stage4Active
-          ? 'rgba(232, 121, 249, 0.24)'
-          : (isExPill ? 'rgba(45, 212, 191, 0.24)' : (upgraded ? 'rgba(74, 222, 128, 0.24)' : 'rgba(56, 189, 248, 0.22)'));
-        ctx.strokeStyle = game.stage4Active
-          ? '#e879f9'
-          : (isExPill ? '#2dd4bf' : (upgraded ? '#4ade80' : '#38bdf8'));
+        const isChaosPill = game.isChaosStageMode && game.isChaosStageMode();
+        ctx.fillStyle = isOdLv
+          ? 'rgba(251, 191, 36, 0.28)'
+          : (isChaosPill
+            ? 'rgba(244, 114, 182, 0.28)'
+            : (isMasterLv
+              ? 'rgba(56, 189, 248, 0.26)'
+              : (game.stage4Active
+                ? 'rgba(232, 121, 249, 0.24)'
+                : (isExPill ? 'rgba(45, 212, 191, 0.24)' : (upgraded ? 'rgba(74, 222, 128, 0.24)' : 'rgba(56, 189, 248, 0.22)')))));
+        ctx.strokeStyle = isOdLv
+          ? '#fbbf24'
+          : (isChaosPill
+            ? '#f472b6'
+            : (isMasterLv
+              ? '#38bdf8'
+              : (game.stage4Active
+                ? '#e879f9'
+                : (isExPill ? '#2dd4bf' : (upgraded ? '#4ade80' : '#38bdf8')))));
         ctx.lineWidth = 1.4;
         roundRectPath(ctx, 314, 10, pillW, 21, 6);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = game.stage4Active
-          ? '#f5d0fe'
-          : (isExPill ? '#99f6e4' : (upgraded ? '#bbf7d0' : '#bae6fd'));
+        ctx.fillStyle = isOdLv
+          ? '#fef08a'
+          : (isChaosPill
+            ? '#fbcfe8'
+            : (isMasterLv
+              ? '#e0f2fe'
+              : (game.stage4Active
+                ? '#f5d0fe'
+                : (isExPill ? '#99f6e4' : (upgraded ? '#bbf7d0' : '#bae6fd')))));
         ctx.font = '900 10.5px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(label, 314 + pillW / 2, 21);
