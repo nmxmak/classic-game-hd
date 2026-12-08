@@ -1580,17 +1580,19 @@
           const y = 70 - (1 - fadeIn) * 10;
           ctx.save();
           ctx.globalAlpha = alpha;
-          ctx.fillStyle = 'rgba(12, 17, 32, 0.84)';
+          ctx.font = '900 14px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
+          const textW = ctx.measureText(b.text).width;
+          const pillW = Math.min(LOGICAL_W - 40, Math.max(236, Math.ceil(textW + 40)));
+          ctx.fillStyle = 'rgba(12, 17, 32, 0.86)';
           ctx.strokeStyle = b.color;
           ctx.lineWidth = 2;
-          roundRectPath(ctx, LOGICAL_W / 2 - 118, y - 16, 236, 32, 16);
+          roundRectPath(ctx, LOGICAL_W / 2 - pillW / 2, y - 16, pillW, 32, 16);
           ctx.fill();
           ctx.stroke();
           ctx.fillStyle = b.color;
-          ctx.font = '900 14px -apple-system, BlinkMacSystemFont, "PingFang HK", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(b.text, LOGICAL_W / 2, y + 0.5);
+          ctx.fillText(b.text, LOGICAL_W / 2, y + 0.5, pillW - 24);
           ctx.restore();
         }
         if (this.flashTime > 0) {
@@ -2385,16 +2387,18 @@
       }
 
       syncShifters() {
-        const quota = (this.level >= 11 && this.level < 15 && !this.stage4Active)
-          ? (this.level >= 13 ? 2 : 1)
-          : 0;
+        let quota = 0;
+        if (!this.stage4Active) {
+          if (this.level >= 11 && this.level < 13) quota = 1;
+          else if ((this.level >= 13 && this.level < 15) || (this.level >= 17 && this.level < 19)) quota = 2;
+        }
         for (let i = 0; i < this.balls.length; i++) {
           this.balls[i].shifter = i < quota;
         }
       }
 
       initStage4Wave(doubleTrackName) {
-        // LV 15+ Double-Track Extra Ball Stage:
+        // LV 19+ Double-Track Extra Ball Stage:
         // Game A: 4 balls on 3 tracks (mod 8: beats 0, 2, 4, 6; double track on 2 & 6 -> 4 beats apart!)
         // Game B: 5 balls on 4 tracks (mod 10: beats 0, 2, 4, 6, 8; double track on 2 & 8 -> 4/6 beats apart!)
         const doubleName = this.trackDefs[doubleTrackName] ? doubleTrackName : 'outer';
@@ -2435,16 +2439,20 @@
         return counts;
       }
 
+      isDualMirageChapter() {
+        return !this.stage4Active && this.level >= 15 && this.level < 19;
+      }
+
       isBlindTrackMode() {
-        return this.mode === 'A' && this.level >= 30;
+        return this.level >= 34;
       }
 
       isChaosStageMode() {
-        return this.mode === 'A' && this.level >= 35;
+        return this.level >= 39;
       }
 
       isOverdriveSpeedMode() {
-        return this.mode === 'A' && this.level >= 40;
+        return this.level >= 44;
       }
 
       getHudBallLabel() {
@@ -2456,6 +2464,8 @@
           const lbl = (this.trackDefs[this.currentDoubleTrack] || this.trackDefs.outer).label;
           return `${totalBalls}球·${lbl}x2`;
         }
+        if (this.level >= 17) return `${totalBalls}球·幻變`;
+        if (this.level >= 15) return `${totalBalls}球·雙幻`;
         if (this.level >= 13) return `${totalBalls}球·2變`;
         if (this.level >= 11) return `${totalBalls}球·1變`;
         return `${totalBalls}球`;
@@ -2495,26 +2505,30 @@
 
       getEffectiveSpeedLevel() {
         if (this.isOverdriveSpeedMode()) {
-          // Game A LV 40+: subtle +4.5% speed bump above LV 10 (0.3225s -> ~0.308s), permanently capped!
-          return 10.82;
+          // LV 44+ (both A & B): subtle +4.5% speed bump above LV 10, permanently capped!
+          return 10.8;
         }
         if (this.stage4Active) {
-          // Ease back to LV 8 speed when the extra-ball double-track stage starts at LV 15,
+          // Ease back to LV 8 speed when the extra-ball double-track stage starts at LV 19,
           // then gently re-ramp back to LV 10!
-          // LV 15-16: 8.0 | LV 17-18: 8.5 | LV 19-20: 9.0 | LV 21-22: 9.5 | LV 23-39: 10.0
-          const steps = Math.floor(Math.max(0, this.level - 15) / 2);
+          // LV 19-20: 8.0 | LV 21-22: 8.5 | LV 23-24: 9.0 | LV 25-26: 9.5 | LV 27-43: 10.0
+          const steps = Math.floor(Math.max(0, this.level - 19) / 2);
           return Math.min(10, 8 + steps * 0.5);
         }
         return Math.min(this.level, 10);
       }
 
       getBeatDuration() {
-        const speedLv = this.getEffectiveSpeedLevel();
         const base = this.mode === 'A' ? 0.48 : 0.40;
-        const maxSpeedUp = this.isOverdriveSpeedMode() ? 0.172 : 0.165;
-        const speedUp = Math.min(maxSpeedUp, (speedLv - 1) * 0.0175);
         const breather = (this.catches >= 50 && (this.catches % 50) < 3) ? 0.032 : 0;
-        const minFloor = this.mode === 'A' ? 0.27 : 0.235;
+        const minFloor = this.mode === 'A' ? 0.27 : 0.225;
+        if (this.isOverdriveSpeedMode()) {
+          // Exact 4.5% gentle speed bump from LV 10 (A: 0.3225s -> ~0.308s, B: 0.2425s -> ~0.2316s)
+          const lv10Dur = base - 9 * 0.0175;
+          return Math.max(minFloor, lv10Dur * 0.955 + breather);
+        }
+        const speedLv = this.getEffectiveSpeedLevel();
+        const speedUp = Math.min(0.165, (speedLv - 1) * 0.0175);
         return Math.max(minFloor, base - speedUp + breather);
       }
 
@@ -2617,7 +2631,15 @@
                 } else if (this.level === 13) {
                   this.syncShifters();
                   this.fx.banner('LV 13 · 雙球隨機變軌！', '#2dd4bf');
-                } else if (this.level === 15 && !this.stage4Active) {
+                } else if (this.level === 15) {
+                  this.syncShifters();
+                  this.fx.flash('#f472b6', 0.18);
+                  this.fx.banner('LV 15 · 雙幻象幽影解鎖（4倍高分）！', '#f472b6');
+                } else if (this.level === 17) {
+                  this.syncShifters();
+                  this.fx.flash('#fde047', 0.18);
+                  this.fx.banner('LV 17 · 雙球變軌＋雙幻象考驗！', '#fde047');
+                } else if (this.level === 19 && !this.stage4Active) {
                   this.stage4Active = true;
                   this.extraBallAdded = true;
                   this.pendingExtraBall = false;
@@ -2630,41 +2652,44 @@
                   }
                   audio.sfxExtraBall();
                   this.fx.banner(
-                    this.mode === 'B' ? 'LV 15 · 五球登場（外軌雙球）！' : 'LV 15 · 四球登場（外軌雙球）！',
+                    this.mode === 'B' ? 'LV 19 · 五球登場（外軌雙球）！' : 'LV 19 · 四球登場（外軌雙球）！',
                     '#4ade80'
                   );
                   this.stageTransition = { timer: 0.9 };
                   triggerStageWave = true;
-                } else if (this.level === 17 && this.stage4Active) {
-                  this.targetDoubleTrack = this.mode === 'B' ? 'midOuter' : 'middle';
-                  this.fx.banner(this.mode === 'B' ? 'LV 17 · 中外軌雙球！' : 'LV 17 · 中間軌雙球！', '#fbbf24');
-                } else if (this.level === 19 && this.stage4Active) {
-                  this.targetDoubleTrack = this.mode === 'B' ? 'midInner' : 'inner';
-                  this.fx.banner(this.mode === 'B' ? 'LV 19 · 中內軌雙球！' : 'LV 19 · 最內軌雙球！', '#4ade80');
                 } else if (this.level === 21 && this.stage4Active) {
+                  this.targetDoubleTrack = this.mode === 'B' ? 'midOuter' : 'middle';
+                  this.fx.banner(this.mode === 'B' ? 'LV 21 · 中外軌雙球！' : 'LV 21 · 中間軌雙球！', '#fbbf24');
+                } else if (this.level === 23 && this.stage4Active) {
+                  this.targetDoubleTrack = this.mode === 'B' ? 'midInner' : 'inner';
+                  this.fx.banner(this.mode === 'B' ? 'LV 23 · 中內軌雙球！' : 'LV 23 · 最內軌雙球！', '#4ade80');
+                } else if (this.level === 25 && this.stage4Active) {
                   if (this.mode === 'B') {
                     this.targetDoubleTrack = 'inner';
-                    this.fx.banner('LV 21 · 最內軌雙球！', '#38bdf8');
+                    this.fx.banner('LV 25 · 最內軌雙球！', '#38bdf8');
                   } else {
                     this.lv21CatchCounter = 0;
                     this.targetDoubleTrack = this.pickRandomOtherTrack(this.currentDoubleTrack);
                     const lbl = this.trackDefs[this.targetDoubleTrack].label;
-                    this.fx.banner(`LV 21 · 隨機雙球轉軌（${lbl}軌）！`, '#e879f9');
+                    this.fx.banner(`LV 25 · 隨機雙球轉軌（${lbl}軌）！`, '#e879f9');
                   }
-                } else if (this.mode === 'B' && this.level === 23 && this.stage4Active) {
+                } else if (this.mode === 'B' && this.level === 27 && this.stage4Active) {
                   this.lv21CatchCounter = 0;
                   this.targetDoubleTrack = this.pickRandomOtherTrack(this.currentDoubleTrack);
                   const lbl = this.trackDefs[this.targetDoubleTrack].label;
-                  this.fx.banner(`LV 23 · 四軌隨機雙球（${lbl}軌）！`, '#e879f9');
-                } else if (this.mode === 'A' && this.level === 30) {
+                  this.fx.banner(`LV 27 · 四軌隨機雙球（${lbl}軌）！`, '#e879f9');
+                } else if (this.level === 34) {
                   this.fx.flash('#38bdf8', 0.18);
-                  this.fx.banner('LV 30 · 軌跡隱藏（盲判模式）！', '#38bdf8');
-                } else if (this.mode === 'A' && this.level === 35) {
+                  this.fx.banner('LV 34 · 軌跡隱藏（盲判模式）！', '#38bdf8');
+                } else if (this.level === 39) {
                   this.fx.flash('#f472b6', 0.20);
-                  this.fx.banner('LV 35 · 四球極變（亂軌＋雙幻影）！', '#f472b6');
-                } else if (this.mode === 'A' && this.level === 40) {
+                  this.fx.banner(
+                    this.mode === 'B' ? 'LV 39 · 五球極變（亂軌＋雙幻影）！' : 'LV 39 · 四球極變（亂軌＋雙幻影）！',
+                    '#f472b6'
+                  );
+                } else if (this.level === 44) {
                   this.fx.flash('#fbbf24', 0.22);
-                  this.fx.banner('LV 40 · 極限微加速！', '#fbbf24');
+                  this.fx.banner('LV 44 · 極限微加速！', '#fbbf24');
                 } else if (this.level === 6) {
                   this.fx.banner('LV 6 · 深層鬼影解鎖！', '#e879f9');
                 } else if (this.level <= 10) {
@@ -2700,8 +2725,9 @@
                 this.fx.popup(pt.x, pt.y - 24, `+${pts}`, b.def.glow, 1.0);
               }
 
-              // LV 11-14 (both A & B): Random track-morphing (1 ball at LV 11-12, 2 balls at LV 13-14; zero collisions!)
-              if (!this.stage4Active && this.level >= 11 && this.level < 15) {
+              // Pre-4/5-ball Random Track-Morphing (both A & B):
+              // LV 11-12: 1 shifter | LV 13-14: 2 shifters | LV 15-16: paused for pure Dual-Mirage | LV 17-18: 2 shifters + Dual-Mirage!
+              if (!this.stage4Active && ((this.level >= 11 && this.level < 15) || (this.level >= 17 && this.level < 19))) {
                 this.syncShifters();
                 if (b.shifter && Math.random() < 0.85) {
                   const nextName = this.pickRandomOtherTrack(b.fromDef.name);
@@ -2713,7 +2739,7 @@
                 }
               }
 
-              // Game A LV 35+ Chaos Stage: ALL 4 balls can independently morph onto random tracks while keeping mod 8 zero-collision beats!
+              // LV 39+ Chaos Stage (both A & B): ALL 4/5 balls independently morph onto random tracks while keeping mod 8 / mod 10 zero-collision beats!
               if (this.isChaosStageMode() && this.stage4Active && this.waveQueue.length === 0) {
                 if (Math.random() < 0.62) {
                   const nextName = this.pickRandomOtherTrack(b.fromDef.name);
@@ -2724,8 +2750,8 @@
                   this.fx.burst(pt.x, pt.y - 6, '#2dd4bf', 9, 95, 80, 3.2);
                 }
               } else {
-                // Random Double-Ball Track Rotation (Game A: LV 21-34, Game B: LV 23+)
-                const randomDoubleStartLv = this.mode === 'B' ? 23 : 21;
+                // Random Double-Ball Track Rotation (Game A: LV 25-38, Game B: LV 27-38)
+                const randomDoubleStartLv = this.mode === 'B' ? 27 : 25;
                 if (this.stage4Active && this.level >= randomDoubleStartLv) {
                   this.lv21CatchCounter++;
                   if (this.lv21CatchCounter >= 8 && this.currentDoubleTrack === this.targetDoubleTrack) {
@@ -2736,7 +2762,7 @@
                   }
                 }
 
-                // Smooth live 1-ball migration whenever targetDoubleTrack changes (A: LV17-34, B: LV17+)
+                // Smooth live 1-ball migration whenever targetDoubleTrack changes (LV 21-38)
                 if (this.stage4Active && this.waveQueue.length === 0) {
                   const counts = this.getTrackCounts();
                   if (counts[b.def.name] >= 2 && b.def.name !== this.targetDoubleTrack) {
@@ -2752,18 +2778,28 @@
                 }
               }
 
-              // Multi-Tier Phantom Trick Balls:
-              // LV 2-3: 'flicker' | LV 4-5: 'flicker'/'mirage' | LV 6+: 'stealth' & 'mirage'
-              // Game A LV 35+ Chaos: up to 3 active phantoms + 'chaos' (Dual-Mirage + Deep Stealth, 4x!) + compound track-shift!
+              // Multi-Tier Phantom Trick Balls (synced across both Game A & Game B!):
+              // LV 2-3: 'flicker' | LV 4-5: 'mirage'/'flicker' | LV 6-14: 'stealth' & 'mirage'
+              // LV 15-18: Dual-Mirage 'chaos' spotlight chapter (4x!) | LV 19-38: balanced 'chaos'+'stealth'+'mirage'
+              // LV 39+: Full Chaos (up to 3 active phantoms, 72% chance, compound free track-morph!)
               const chaosMode = this.isChaosStageMode();
+              const dualChapter = this.isDualMirageChapter();
               const activePhantoms = this.balls.filter(other => other !== b && other.phantom).length;
               const maxPhantoms = chaosMode ? 3 : (this.level >= 7 ? 2 : 1);
               if (this.level >= 2 && activePhantoms < maxPhantoms) {
-                const chance = chaosMode ? 0.72 : clamp(0.24 + (effLv - 2) * 0.045, 0.24, 0.52);
+                const chance = chaosMode
+                  ? 0.72
+                  : (dualChapter ? 0.64 : clamp(0.24 + (effLv - 2) * 0.045, 0.24, 0.52));
                 if (Math.random() < chance) {
                   if (chaosMode) {
                     const r = Math.random();
                     b.phantom = r < 0.45 ? 'chaos' : (r < 0.80 ? 'stealth' : 'mirage');
+                  } else if (dualChapter) {
+                    const r = Math.random();
+                    b.phantom = r < 0.55 ? 'chaos' : (r < 0.82 ? 'stealth' : 'mirage');
+                  } else if (this.level >= 19) {
+                    const r = Math.random();
+                    b.phantom = r < 0.34 ? 'chaos' : (r < 0.72 ? 'stealth' : 'mirage');
                   } else if (this.level >= 6) {
                     b.phantom = Math.random() < 0.65 ? 'stealth' : 'mirage';
                   } else if (this.level >= 4) {
@@ -7416,7 +7452,8 @@
         const isExPill = label.length > 2;
         const pillW = label.length >= 6 ? 90 : (isExPill ? 78 : 46);
         const upgraded = game.extraBallAdded || game.stage4Active;
-        const isChaosPill = game.isChaosStageMode && game.isChaosStageMode();
+        const isChaosPill = (game.isChaosStageMode && game.isChaosStageMode())
+          || (game.isDualMirageChapter && game.isDualMirageChapter());
         ctx.fillStyle = isOdLv
           ? 'rgba(251, 191, 36, 0.28)'
           : (isChaosPill
